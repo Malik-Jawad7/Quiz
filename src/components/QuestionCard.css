@@ -1,0 +1,227 @@
+/* Clean Modern Question Card */
+.question-card {
+  background: #ffffff;
+  border-radius: 16px;
+  padding: 32px;
+  max-width: 800px;
+  margin: 0 auto;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08);
+  border: 1px solid rgba(229, 231, 235, 0.8);
+}
+
+/* Simple Question Number Text - NO BOX! */
+.question-number-text {
+  font-size: 32px;
+  font-weight: 900;
+color: black;
+  margin-bottom: 32px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+/* Question Content */
+.question-content {
+  margin-bottom: 32px;
+}
+
+.question-wrapper {
+  background: #f8fafc;
+  padding: 28px;
+  border-radius: 14px;
+  border-left: 4px solid #3b82f6;
+}
+
+.question-text {
+  font-size: 20px;
+  line-height: 1.6;
+  color: #1f2937;
+  font-weight: 500;
+  margin: 0;
+  text-align: left;
+}
+
+/* Options Container */
+.options-container {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.option {
+  background: #ffffff;
+  border: 2px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 20px 24px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.option:hover:not(.locked) {
+  border-color: #3b82f6;
+  background: #f8fafc;
+  transform: translateY(-2px);
+  box-shadow: 0 8px 16px rgba(59, 130, 246, 0.1);
+}
+
+.option.selected {
+  border-color: #3b82f6;
+  background: #eff6ff;
+  box-shadow: 0 8px 24px rgba(59, 130, 246, 0.15);
+}
+
+/* Option Content */
+.option-content {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.option-letter-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.option-letter {
+  width: 44px;
+  height: 44px;
+  background: #f3f4f6;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 18px;
+  color: #4b5563;
+  border: 2px solid #e5e7eb;
+  transition: all 0.2s ease;
+}
+
+.option:hover:not(.locked) .option-letter {
+  border-color: #3b82f6;
+  background: #f0f9ff;
+}
+
+.option.selected .option-letter {
+  background: #3b82f6;
+  color: white;
+  border-color: #3b82f6;
+  transform: scale(1.05);
+}
+
+.option-text-container {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.option-text {
+  font-size: 17px;
+  line-height: 1.5;
+  color: #374151;
+  font-weight: 400;
+}
+
+.option.selected .option-text {
+  color: #1e40af;
+  font-weight: 500;
+}
+
+.selected-indicator {
+  opacity: 0;
+  animation: fadeIn 0.3s ease forwards;
+}
+
+@keyframes fadeIn {
+  to {
+    opacity: 1;
+  }
+}
+
+.check-mark {
+  width: 28px;
+  height: 28px;
+  background: #10b981;
+  color: white;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: bold;
+  font-size: 14px;
+  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
+}
+
+/* Locked State */
+.option.locked {
+  cursor: not-allowed;
+  opacity: 0.9;
+}
+
+.option.locked:hover {
+  border-color: #e5e7eb;
+  background: #ffffff;
+  transform: none;
+  box-shadow: none;
+}
+
+.option.locked:hover .option-letter {
+  border-color: #e5e7eb;
+  background: #f3f4f6;
+}
+
+/* Error State */
+.error-state {
+  text-align: center;
+  padding: 48px 32px;
+}
+
+.error-icon {
+  font-size: 48px;
+  margin-bottom: 16px;
+  opacity: 0.6;
+}
+
+.error-state p {
+  color: #6b7280;
+  font-size: 18px;
+  font-weight: 500;
+}
+
+/* Responsive Design */
+@media (max-width: 768px) {
+  .question-card {
+    padding: 24px;
+    margin: 16px;
+  }
+  
+  .question-wrapper {
+    padding: 20px;
+  }
+  
+  .question-text {
+    font-size: 18px;
+  }
+  
+  .option {
+    padding: 18px;
+  }
+  
+  .option-content {
+    gap: 16px;
+  }
+  
+  .option-letter {
+    width: 40px;
+    height: 40px;
+    font-size: 16px;
+  }
+  
+  .option-text {
+    font-size: 16px;
+  }
+}
