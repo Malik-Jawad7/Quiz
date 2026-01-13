@@ -1,42 +1,48 @@
 import React, { useState, useEffect } from 'react';
-import shamsiLogo from '../assets/images.jpg';
+import { useNavigate } from 'react-router-dom';
 import './AdminPanel.css';
+import shamsiLogo from '../assets/images.jpg';
 
-const AdminPanel = ({ onBack, questions, quizConfig, setQuizConfig }) => {
+const API_BASE_URL = 'http://localhost:5000/api';
+
+const AdminPanel = () => {
+  const navigate = useNavigate();
   const [allResults, setAllResults] = useState([]);
   const [allQuestions, setAllQuestions] = useState([]);
   const [activeTab, setActiveTab] = useState('dashboard');
   const [newQuestion, setNewQuestion] = useState({
-    id: '', question: '', category: '', difficulty: 'Medium',
-    points: 10, options: ['', '', '', ''], correctAnswer: 0
+    question: '', 
+    category: 'MERN Stack Development',
+    difficulty: 'Medium',
+    points: 10, 
+    options: ['', '', '', ''], 
+    correctAnswer: 0,
+    hint: '', 
+    explanation: ''
   });
   const [editingQuestion, setEditingQuestion] = useState(null);
   const [viewingResult, setViewingResult] = useState(null);
-  const [config, setConfig] = useState(quizConfig);
+  const [config, setConfig] = useState({
+    passingPercentage: 60,
+    timeLimit: 1800,
+    showTimer: true,
+    randomizeQuestions: true,
+    showResultsImmediately: true,
+    maxAttempts: 3,
+    allowReview: true,
+    questionsPerQuiz: 20
+  });
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [selectedCourse, setSelectedCourse] = useState('all');
-  const [expandedResultId, setExpandedResultId] = useState(null);
-  const [showFullResultView, setShowFullResultView] = useState(false);
-  const [selectedResultForView, setSelectedResultForView] = useState(null);
-
-  // Course categories
-  const teacherCategories = {
-    'HTML/CSS': ['HTML/CSS'],
-    'JavaScript': ['JavaScript'],
-    'React JS': ['React JS'],
-    'Next JS': ['Next JS'],
-    'Node JS': ['Node JS'],
-    'Express JS': ['Express JS'],
-    'MongoDB': ['MongoDB'],
-    'Frontend Development': ['Frontend Development'],
-    'Backend Development': ['Backend Development'],
-    'MERN Stack Development': ['MERN Stack', 'MERN'],
-    'MEAN Stack Development': ['JavaScript', 'Node JS', 'Express JS', 'MongoDB'],
-    'Full Stack Development': ['Full Stack']
-  };
+  const [loading, setLoading] = useState(false);
+  const [backendConnected, setBackendConnected] = useState(false);
+  const [syncStatus, setSyncStatus] = useState('Loading...');
+  const [allCategories, setAllCategories] = useState([]);
+  const [activeOptionTab, setActiveOptionTab] = useState(0);
 
   const courseOptions = [
+    'MERN Stack Development',
     'HTML/CSS',
     'JavaScript', 
     'React JS',
@@ -46,165 +52,390 @@ const AdminPanel = ({ onBack, questions, quizConfig, setQuizConfig }) => {
     'MongoDB',
     'Frontend Development',
     'Backend Development',
-    'MERN Stack Development',
     'MEAN Stack Development',
     'Full Stack Development'
   ];
 
   useEffect(() => {
-    // Load results
+    loadData();
+    const savedConfig = JSON.parse(localStorage.getItem('quizConfig') || '{}');
+    if (Object.keys(savedConfig).length > 0) {
+      setConfig(savedConfig);
+    }
+  }, []);
+
+  const loadData = async () => {
+    try {
+      setLoading(true);
+      setSyncStatus('Loading data...');
+
+      try {
+        const healthResponse = await fetch(`${API_BASE_URL}/health`);
+        if (healthResponse.ok) {
+          setBackendConnected(true);
+          
+          const questionsResponse = await fetch(`${API_BASE_URL}/quiz/questions`);
+          if (questionsResponse.ok) {
+            const questionsData = await questionsResponse.json();
+            const customQuestions = questionsData.filter(q => q.isCustom === true);
+            setAllQuestions(customQuestions);
+            localStorage.setItem('quizQuestions', JSON.stringify(customQuestions));
+            
+            const categories = [...new Set(customQuestions.map(q => q.category).filter(Boolean))];
+            setAllCategories(categories);
+          }
+          
+          const resultsResponse = await fetch(`${API_BASE_URL}/quiz/results`);
+          if (resultsResponse.ok) {
+            const resultsData = await resultsResponse.json();
+            setAllResults(resultsData);
+          }
+          
+          setSyncStatus('Synced with server');
+        }
+      } catch (error) {
+        console.log('Backend not available, loading from localStorage:', error);
+        setBackendConnected(false);
+        await loadFromLocalStorage();
+      }
+      
+    } catch (error) {
+      console.error('Error loading data:', error);
+      setSyncStatus('Error loading data');
+      await loadFromLocalStorage();
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadFromLocalStorage = async () => {
+    const savedQuestions = JSON.parse(localStorage.getItem('quizQuestions') || '[]');
+    const customQuestions = savedQuestions.filter(q => q.isCustom === true);
+    
+    if (customQuestions.length > 0) {
+      setAllQuestions(customQuestions);
+      const categories = [...new Set(customQuestions.map(q => q.category).filter(Boolean))];
+      setAllCategories(categories);
+    }
+    
     const results = JSON.parse(localStorage.getItem('quizResults') || '[]');
     setAllResults(results);
     
-    // Load questions
-    let loadedQuestions = [];
-    if (questions && Array.isArray(questions) && questions.length > 0) {
-      loadedQuestions = questions;
-    } else {
-      const savedQuestions = JSON.parse(localStorage.getItem('customQuestions') || '[]');
-      loadedQuestions = savedQuestions;
-    }
-    
-    setAllQuestions(loadedQuestions);
-    
-    // Load config
-    if (!quizConfig) {
-      const savedConfig = JSON.parse(localStorage.getItem('quizConfig') || '{}');
-      setConfig(savedConfig);
-    } else {
-      setConfig(quizConfig);
-    }
-  }, [questions, quizConfig]);
+    setSyncStatus('Using local storage');
+  };
 
-  // Calculate helper functions
-  const calculateScoreFromResult = (result) => {
-    if (result.score !== undefined) return result.score;
-    
-    let score = 0;
-    const selectedAnswers = result.selectedAnswers || {};
-    
-    Object.keys(selectedAnswers).forEach(questionIndex => {
-      const qIndex = parseInt(questionIndex);
-      const userAnswer = selectedAnswers[questionIndex];
-      const questionId = result.randomizedQuestions?.[qIndex];
-      const question = allQuestions.find(q => q.id === questionId);
-      
-      if (question && userAnswer === question.correctAnswer) {
-        score += question.points || 10;
+  const importQuestions = (event) => {
+    const fileReader = new FileReader();
+    fileReader.readAsText(event.target.files[0], "UTF-8");
+    fileReader.onload = async (e) => {
+      try {
+        const importedQuestions = JSON.parse(e.target.result);
+        if (!Array.isArray(importedQuestions)) {
+          alert('Invalid file format. Please upload a valid JSON array of questions.');
+          return;
+        }
+        
+        if (backendConnected) {
+          const response = await fetch(`${API_BASE_URL}/quiz/questions/bulk`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(importedQuestions)
+          });
+          
+          if (response.ok) {
+            await loadData();
+            alert(`${importedQuestions.length} questions imported successfully!`);
+          }
+        } else {
+          const localQuestions = JSON.parse(localStorage.getItem('quizQuestions') || '[]');
+          const updatedQuestions = [...localQuestions, ...importedQuestions];
+          localStorage.setItem('quizQuestions', JSON.stringify(updatedQuestions));
+          setAllQuestions(updatedQuestions);
+          alert(`${importedQuestions.length} questions imported locally!`);
+        }
+      } catch (error) {
+        alert('Error importing questions: ' + error.message);
       }
-    });
-    
-    return score;
+    };
   };
 
-  const calculateTotalPointsFromResult = (result) => {
-    if (result.totalPoints !== undefined) return result.totalPoints;
+  const exportQuestions = () => {
+    const dataStr = JSON.stringify(allQuestions, null, 2);
+    const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
+    const exportFileDefaultName = 'questions_export.json';
     
-    if (result.randomizedQuestions && result.randomizedQuestions.length > 0) {
-      return result.randomizedQuestions.reduce((sum, questionId) => {
-        const question = allQuestions.find(q => q.id === questionId);
-        return sum + (question?.points || 10);
-      }, 0);
+    const linkElement = document.createElement('a');
+    linkElement.setAttribute('href', dataUri);
+    linkElement.setAttribute('download', exportFileDefaultName);
+    linkElement.click();
+  };
+
+  const handleAddQuestion = async () => {
+    if (!newQuestion.question.trim()) {
+      alert('Please enter the question');
+      return;
     }
     
-    return result.totalQuestions ? result.totalQuestions * 10 : 0;
+    if (!newQuestion.category.trim()) {
+      alert('Please select a category');
+      return;
+    }
+    
+    const emptyOptions = newQuestion.options.filter(opt => !opt.trim());
+    if (emptyOptions.length > 0) {
+      alert(`Please fill all options. Option ${newQuestion.options.findIndex(opt => !opt.trim()) + 1} is empty.`);
+      return;
+    }
+    
+    const optionSet = new Set(newQuestion.options.map(opt => opt.trim().toLowerCase()));
+    if (optionSet.size < newQuestion.options.length) {
+      alert('Options should be unique. Please enter different options.');
+      return;
+    }
+    
+    const questionId = `custom_${Date.now()}`;
+    const questionToAdd = { 
+      ...newQuestion, 
+      id: questionId,
+      isCustom: true
+    };
+    
+    try {
+      if (backendConnected) {
+        const response = await fetch(`${API_BASE_URL}/quiz/questions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(questionToAdd)
+        });
+        
+        if (response.ok) {
+          const savedQuestion = await response.json();
+          setAllQuestions(prev => [...prev, savedQuestion]);
+          setAllCategories(prev => [...new Set([...prev, savedQuestion.category])]);
+          alert(`Question saved to server in "${newQuestion.category}" category!`);
+          resetQuestionForm();
+        } else {
+          const errorData = await response.json();
+          alert(`Error: ${errorData.error || 'Failed to save question'}`);
+        }
+      } else {
+        const localQuestions = JSON.parse(localStorage.getItem('quizQuestions') || '[]');
+        const updatedQuestions = [...localQuestions, questionToAdd];
+        localStorage.setItem('quizQuestions', JSON.stringify(updatedQuestions));
+        
+        setAllQuestions(prev => [...prev, questionToAdd]);
+        setAllCategories(prev => [...new Set([...prev, questionToAdd.category])]);
+        alert(`Question saved locally in "${newQuestion.category}" category!`);
+        resetQuestionForm();
+      }
+      
+    } catch (error) {
+      console.error('Error saving question:', error);
+      alert('Failed to save question: ' + error.message);
+    }
   };
 
-  const calculatePercentageFromResult = (result) => {
+  const resetQuestionForm = () => {
+    setNewQuestion({
+      question: '', 
+      category: 'MERN Stack Development',
+      difficulty: 'Medium',
+      points: 10, 
+      options: ['', '', '', ''], 
+      correctAnswer: 0,
+      hint: '', 
+      explanation: ''
+    });
+    setActiveOptionTab(0);
+    setEditingQuestion(null);
+  };
+
+  const handleEditQuestion = (question) => {
+    setEditingQuestion(question);
+    setNewQuestion({
+      question: question.question,
+      category: question.category,
+      difficulty: question.difficulty || 'Medium',
+      points: question.points || 10,
+      options: [...(question.options || ['', '', '', ''])],
+      correctAnswer: question.correctAnswer || 0,
+      hint: question.hint || '',
+      explanation: question.explanation || ''
+    });
+  };
+
+  const handleUpdateQuestion = async () => {
+    if (!editingQuestion) return;
+    
+    if (!newQuestion.question.trim()) {
+      alert('Please enter the question');
+      return;
+    }
+    
+    if (!newQuestion.category.trim()) {
+      alert('Please select a category');
+      return;
+    }
+    
+    const emptyOptions = newQuestion.options.filter(opt => !opt.trim());
+    if (emptyOptions.length > 0) {
+      alert(`Please fill all options. Option ${newQuestion.options.findIndex(opt => !opt.trim()) + 1} is empty.`);
+      return;
+    }
+    
+    const optionSet = new Set(newQuestion.options.map(opt => opt.trim().toLowerCase()));
+    if (optionSet.size < newQuestion.options.length) {
+      alert('Options should be unique. Please enter different options.');
+      return;
+    }
+    
+    const updatedQuestion = {
+      ...editingQuestion,
+      ...newQuestion,
+      id: editingQuestion.id
+    };
+    
+    try {
+      if (backendConnected) {
+        const response = await fetch(`${API_BASE_URL}/quiz/questions/${editingQuestion.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(updatedQuestion)
+        });
+        
+        if (response.ok) {
+          const savedQuestion = await response.json();
+          setAllQuestions(prev => prev.map(q => q.id === editingQuestion.id ? savedQuestion : q));
+          alert('Question updated successfully!');
+          resetQuestionForm();
+        } else {
+          const errorData = await response.json();
+          alert(`Error: ${errorData.error || 'Failed to update question'}`);
+        }
+      } else {
+        const localQuestions = JSON.parse(localStorage.getItem('quizQuestions') || '[]');
+        const updatedQuestions = localQuestions.map(q => q.id === editingQuestion.id ? updatedQuestion : q);
+        localStorage.setItem('quizQuestions', JSON.stringify(updatedQuestions));
+        
+        setAllQuestions(prev => prev.map(q => q.id === editingQuestion.id ? updatedQuestion : q));
+        alert('Question updated locally!');
+        resetQuestionForm();
+      }
+      
+    } catch (error) {
+      console.error('Error updating question:', error);
+      alert('Failed to update question: ' + error.message);
+    }
+  };
+
+  const handleDeleteQuestion = async (questionId) => {
+    if (!window.confirm('Are you sure you want to delete this question?')) return;
+    
+    try {
+      if (backendConnected) {
+        await fetch(`${API_BASE_URL}/quiz/questions/${questionId}`, {
+          method: 'DELETE'
+        });
+      }
+      
+      setAllQuestions(prev => prev.filter(q => q.id !== questionId));
+      
+      const localQuestions = JSON.parse(localStorage.getItem('quizQuestions') || '[]');
+      const updatedLocalQuestions = localQuestions.filter(q => q.id !== questionId);
+      localStorage.setItem('quizQuestions', JSON.stringify(updatedLocalQuestions));
+      
+      alert('Question deleted successfully!');
+      
+    } catch (error) {
+      console.error('Error deleting question:', error);
+      alert('Failed to delete question');
+    }
+  };
+
+  const handleDeleteAllQuestions = async () => {
+    if (!window.confirm('Are you sure you want to delete ALL questions? This cannot be undone!')) {
+      return;
+    }
+    
+    try {
+      setLoading(true);
+      
+      if (backendConnected) {
+        const questionsResponse = await fetch(`${API_BASE_URL}/quiz/questions`);
+        if (questionsResponse.ok) {
+          const allQuestions = await questionsResponse.json();
+          const questionIds = allQuestions.map(q => q._id || q.id);
+          
+          for (const id of questionIds) {
+            await fetch(`${API_BASE_URL}/quiz/questions/${id}`, {
+              method: 'DELETE'
+            });
+          }
+        }
+      }
+      
+      localStorage.removeItem('quizQuestions');
+      setAllQuestions([]);
+      setAllCategories([]);
+      
+      alert('All questions deleted successfully!');
+      
+    } catch (error) {
+      console.error('Error deleting all questions:', error);
+      alert('Failed to delete all questions');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSaveConfig = async () => {
+    const updatedConfig = {
+      ...config,
+      passingPercentage: parseInt(config.passingPercentage) || 60,
+      timeLimit: parseInt(config.timeLimit) || 1800,
+      maxAttempts: parseInt(config.maxAttempts) || 3,
+      questionsPerQuiz: parseInt(config.questionsPerQuiz) || 20
+    };
+    
+    if (backendConnected) {
+      try {
+        await fetch(`${API_BASE_URL}/quiz/config`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(updatedConfig)
+        });
+      } catch (error) {
+        console.log('Could not save config to backend');
+      }
+    }
+    
+    localStorage.setItem('quizConfig', JSON.stringify(updatedConfig));
+    setConfig(updatedConfig);
+    
+    alert('Configuration saved successfully!');
+  };
+
+  const handleClearResults = async () => {
+    if (!window.confirm('Are you sure you want to delete ALL quiz results?')) return;
+    
+    if (backendConnected) {
+      try {
+        await fetch(`${API_BASE_URL}/quiz/results`, { method: 'DELETE' });
+      } catch (error) {
+        console.log('Could not delete from backend');
+      }
+    }
+    
+    localStorage.removeItem('quizResults');
+    localStorage.removeItem('attemptedStudents');
+    setAllResults([]);
+    alert('All results cleared successfully!');
+  };
+
+  const calculatePercentage = (result) => {
     if (result.percentage !== undefined) return result.percentage;
-    
-    const score = calculateScoreFromResult(result);
-    const totalPoints = calculateTotalPointsFromResult(result);
-    
-    return totalPoints > 0 ? (score / totalPoints) * 100 : 0;
-  };
-
-  const getCorrectAnswersCount = (result) => {
-    if (!result.selectedAnswers) return 0;
-    
-    let correctCount = 0;
-    const selectedAnswers = result.selectedAnswers;
-    
-    Object.keys(selectedAnswers).forEach(questionIndex => {
-      const qIndex = parseInt(questionIndex);
-      const userAnswer = selectedAnswers[questionIndex];
-      const questionId = result.randomizedQuestions?.[qIndex];
-      const question = allQuestions.find(q => q.id === questionId);
-      
-      if (question && userAnswer === question.correctAnswer) {
-        correctCount++;
-      }
-    });
-    
-    return correctCount;
-  };
-
-  const getIncorrectAnswersCount = (result) => {
-    if (!result.selectedAnswers) return 0;
-    
-    let incorrectCount = 0;
-    const selectedAnswers = result.selectedAnswers;
-    
-    Object.keys(selectedAnswers).forEach(questionIndex => {
-      const qIndex = parseInt(questionIndex);
-      const userAnswer = selectedAnswers[questionIndex];
-      const questionId = result.randomizedQuestions?.[qIndex];
-      const question = allQuestions.find(q => q.id === questionId);
-      
-      if (question && userAnswer !== question.correctAnswer) {
-        incorrectCount++;
-      }
-    });
-    
-    return incorrectCount;
-  };
-
-  const getUnattemptedCount = (result) => {
-    const totalQuestions = result.totalQuestions || 
-                          (result.randomizedQuestions ? result.randomizedQuestions.length : 0);
-    const answered = result.selectedAnswers ? Object.keys(result.selectedAnswers).length : 0;
-    
-    return totalQuestions - answered;
-  };
-
-  const getAccuracy = (result) => {
-    const correct = getCorrectAnswersCount(result);
-    const totalQuestions = result.totalQuestions || 
-                          (result.randomizedQuestions ? result.randomizedQuestions.length : 0);
-    
-    return totalQuestions > 0 ? (correct / totalQuestions) * 100 : 0;
-  };
-
-  const getGrade = (percentage) => {
-    if (percentage >= 90) return { grade: 'A+', color: '#FFD700', emoji: '🏆', performance: 'Excellent' };
-    if (percentage >= 80) return { grade: 'A', color: '#C0C0C0', emoji: '🥈', performance: 'Very Good' };
-    if (percentage >= 70) return { grade: 'B', color: '#CD7F32', emoji: '🥉', performance: 'Good' };
-    if (percentage >= 60) return { grade: 'C', color: '#3498db', emoji: '✅', performance: 'Satisfactory' };
-    if (percentage >= 50) return { grade: 'D', color: '#f39c12', emoji: '⚠️', performance: 'Needs Improvement' };
-    return { grade: 'F', color: '#e74c3c', emoji: '❌', performance: 'Poor' };
-  };
-
-  const getPosition = (percentage) => {
-    if (percentage >= 95) return { position: 1, trophy: '🥇', message: '🏆 CHAMPION! Outstanding Performance!' };
-    if (percentage >= 90) return { position: 2, trophy: '🥈', message: '🎖️ Runner Up! Excellent Work!' };
-    if (percentage >= 85) return { position: 3, trophy: '🥉', message: '🌟 Third Place! Great Achievement!' };
-    if (percentage >= 80) return { position: 4, trophy: '🎯', message: 'Top Performer! Keep it up!' };
-    if (percentage >= 75) return { position: 5, trophy: '⭐', message: 'Excellent Score! Well done!' };
-    if (percentage >= 70) return { position: 6, trophy: '👍', message: 'Very Good! Keep improving!' };
-    if (percentage >= 65) return { position: 7, trophy: '✨', message: 'Good Performance!' };
-    if (percentage >= 60) return { position: 8, trophy: '✅', message: 'Passed! Good job!' };
-    if (percentage >= 55) return { position: 9, trophy: '📈', message: 'Just Passed! Need more practice' };
-    if (percentage >= 50) return { position: 10, trophy: '💪', message: 'Barely Passed! Work harder' };
-    return { position: null, trophy: '😔', message: 'Failed! Better luck next time' };
-  };
-
-  const getPerformanceEmoji = (percentage) => {
-    if (percentage >= 90) return { emoji: '🔥', text: 'Outstanding!', color: '#FFD700' };
-    if (percentage >= 80) return { emoji: '🚀', text: 'Excellent!', color: '#C0C0C0' };
-    if (percentage >= 70) return { emoji: '💫', text: 'Very Good!', color: '#CD7F32' };
-    if (percentage >= 60) return { emoji: '👍', text: 'Good Job!', color: '#3498db' };
-    if (percentage >= 50) return { emoji: '📚', text: 'Needs Practice', color: '#f39c12' };
-    return { emoji: '💔', text: 'Try Again', color: '#e74c3c' };
+    const totalPoints = result.totalPoints || (result.totalQuestions || 0) * 10;
+    return totalPoints > 0 ? (result.score / totalPoints) * 100 : 0;
   };
 
   const formatTime = (seconds) => {
@@ -214,747 +445,393 @@ const AdminPanel = ({ onBack, questions, quizConfig, setQuizConfig }) => {
     return `${mins}m ${secs}s`;
   };
 
-  const handleClearResults = () => {
-    if (window.confirm('Are you sure you want to delete all quiz results?')) {
-      localStorage.removeItem('quizResults');
-      setAllResults([]);
-      alert('All results cleared!');
-    }
-  };
-
-  const handleAddQuestion = () => {
-    if (!newQuestion.question.trim() || !newQuestion.category.trim() || 
-        newQuestion.options.some(opt => !opt.trim())) {
-      alert('Please fill all required fields');
-      return;
-    }
-    
-    const questionId = Date.now();
-    const questionToAdd = { 
-      ...newQuestion, 
-      id: questionId,
-      course: selectedCourse !== 'all' ? selectedCourse : newQuestion.category
-    };
-    
-    const savedQuestions = JSON.parse(localStorage.getItem('customQuestions') || '[]');
-    savedQuestions.push(questionToAdd);
-    localStorage.setItem('customQuestions', JSON.stringify(savedQuestions));
-    
-    setAllQuestions([...allQuestions, questionToAdd]);
-    setNewQuestion({
-      id: '', question: '', category: '', difficulty: 'Medium',
-      points: 10, options: ['', '', '', ''], correctAnswer: 0
+  const formatDate = (dateString) => {
+    if (!dateString) return 'N/A';
+    return new Date(dateString).toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
     });
-    setSelectedCourse('all');
-    
-    alert('✅ Question added successfully!');
   };
 
-  const handleSaveConfig = () => {
-    const updatedConfig = {
-      ...config,
-      passingPercentage: parseInt(config.passingPercentage) || 60,
-      timeLimit: parseInt(config.timeLimit) || 1800
-    };
-    
-    localStorage.setItem('quizConfig', JSON.stringify(updatedConfig));
-    if (setQuizConfig) {
-      setQuizConfig(updatedConfig);
-    }
-    setConfig(updatedConfig);
-    alert('✅ Configuration saved successfully!');
+  const forceRefresh = async () => {
+    await loadData();
+    alert('Data refreshed successfully!');
   };
 
-  const handleDeleteQuestion = (questionId) => {
-    if (window.confirm('Are you sure you want to delete this question?')) {
-      const savedQuestions = JSON.parse(localStorage.getItem('customQuestions') || '[]');
-      const updatedQuestions = savedQuestions.filter(q => q.id !== questionId);
-      localStorage.setItem('customQuestions', JSON.stringify(updatedQuestions));
-      
-      setAllQuestions(allQuestions.filter(q => q.id !== questionId));
-      alert('🗑️ Question deleted successfully!');
-    }
+  const handleViewResultDetails = (result) => {
+    setViewingResult(result);
   };
 
-  const handleEditQuestion = (question) => {
-    setEditingQuestion({...question});
-    setSelectedCourse(question.course || 'all');
+  const handleCloseResultDetails = () => {
+    setViewingResult(null);
   };
 
-  const handleSaveEdit = () => {
-    if (!editingQuestion) return;
-    
-    const savedQuestions = JSON.parse(localStorage.getItem('customQuestions') || '[]');
-    const updatedQuestions = savedQuestions.map(q => 
-      q.id === editingQuestion.id ? editingQuestion : q
-    );
-    localStorage.setItem('customQuestions', JSON.stringify(updatedQuestions));
-    
-    setAllQuestions(allQuestions.map(q => q.id === editingQuestion.id ? editingQuestion : q));
-    setEditingQuestion(null);
-    alert('✅ Question updated successfully!');
-  };
-
-  const handleViewFullResult = (result) => {
-    setSelectedResultForView(result);
-    setShowFullResultView(true);
-  };
-
-  const closeFullResultView = () => {
-    setShowFullResultView(false);
-    setSelectedResultForView(null);
-  };
-
-  // Filter results based on search and category
   const filteredResults = allResults.filter(result => {
     const matchesSearch = searchTerm === '' || 
-      result.studentInfo?.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      result.studentInfo?.rollNumber?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      result.course?.toLowerCase().includes(searchTerm.toLowerCase());
+      (result.studentInfo?.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+       result.studentInfo?.rollNumber?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+       result.course?.toLowerCase().includes(searchTerm.toLowerCase()));
     
-    const matchesCategory = selectedCategory === 'all' || 
-      result.course === selectedCategory;
+    const matchesCategory = selectedCategory === 'all' || result.course === selectedCategory;
     
     return matchesSearch && matchesCategory;
   });
 
-  // Filter questions
   const filteredQuestions = allQuestions.filter(question => {
     const matchesSearch = searchTerm === '' || 
       question.question.toLowerCase().includes(searchTerm.toLowerCase()) ||
       question.category.toLowerCase().includes(searchTerm.toLowerCase());
     
-    const matchesCourse = selectedCourse === 'all' || 
-      question.category === selectedCourse ||
-      question.course === selectedCourse;
+    const matchesCourse = selectedCourse === 'all' || question.category === selectedCourse;
     
     return matchesSearch && matchesCourse;
   });
 
-  // Get unique categories from results
-  const resultCategories = [...new Set(allResults.map(r => r.course).filter(Boolean))];
+  const resultCategories = ['all', ...new Set(allResults.map(r => r.course).filter(Boolean))];
 
-  // Get question statistics
-  const questionStats = {
-    total: allQuestions.length,
-    byCategory: {},
-    byDifficulty: {
-      Easy: allQuestions.filter(q => q.difficulty === 'Easy').length,
-      Medium: allQuestions.filter(q => q.difficulty === 'Medium').length,
-      Hard: allQuestions.filter(q => q.difficulty === 'Hard').length
-    }
+  const passedStudents = allResults.filter(r => calculatePercentage(r) >= config.passingPercentage).length;
+  const failedStudents = allResults.length - passedStudents;
+  const avgPercentage = allResults.length > 0 
+    ? Math.round(allResults.reduce((sum, r) => sum + calculatePercentage(r), 0) / allResults.length)
+    : 0;
+
+  const handleLogout = () => {
+    localStorage.removeItem('adminAuth');
+    navigate('/');
   };
 
-  allQuestions.forEach(q => {
-    if (q.category) {
-      questionStats.byCategory[q.category] = (questionStats.byCategory[q.category] || 0) + 1;
-    }
-  });
+  const handleOptionChange = (index, value) => {
+    const newOptions = [...newQuestion.options];
+    newOptions[index] = value;
+    setNewQuestion(prev => ({ ...prev, options: newOptions }));
+  };
 
-  // Full Result View Component (VIP ResultScreen Style)
-  const FullResultView = ({ result, onClose }) => {
-    if (!result) return null;
+  const handleOptionTabClick = (index) => {
+    setActiveOptionTab(index);
+  };
 
-    const TOTAL_QUIZ_MARKS = 100;
-    const PASSING_MARKS = 60;
-    const PASSING_PERCENTAGE = 60;
-
-    const percentage = calculatePercentageFromResult(result);
-    const validatedScore = Math.min(calculateScoreFromResult(result), TOTAL_QUIZ_MARKS);
-    const passed = percentage >= PASSING_PERCENTAGE;
-    const grade = getGrade(percentage);
-    const position = getPosition(percentage);
-    const performance = getPerformanceEmoji(percentage);
-    const correctAnswers = getCorrectAnswersCount(result);
-    const incorrectAnswers = getIncorrectAnswersCount(result);
-    const unattempted = getUnattemptedCount(result);
-    const accuracy = getAccuracy(result);
-    const marksPerQuestion = result.totalQuestions > 0 ? TOTAL_QUIZ_MARKS / result.totalQuestions : 0;
-
-    return (
-      <div className="full-result-overlay">
-        <div className="full-result-container">
-          {/* Close Button */}
-          <div className="full-result-header">
-            <button className="full-result-close" onClick={onClose}>
-              ✕ Close
-            </button>
-            <h2>🎓 Student Result - Full View</h2>
+  return (
+    <div className="admin-panel">
+      {/* CLEAN NAVBAR */}
+      <div className="admin-navbar">
+        {/* Left Section - Logo and Title */}
+        <div className="navbar-left">
+          <div className="navbar-logo-container">
+            <img src={shamsiLogo} alt="Logo" className="navbar-logo" />
           </div>
+          <div className="navbar-title">
+            <h1 className="navbar-brand">Shamsi Institute</h1>
+            <p className="navbar-subtitle">Admin Dashboard</p>
+          </div>
+        </div>
 
-          {/* VIP ResultScreen Content */}
-          <div className="result-screen">
-            <div className="result-container">
-              {/* Header */}
-              <div className="result-header">
-                <div className="institute-brand">
-                  <div className="logo-large">
-                    <img src={shamsiLogo} alt="Shamsi Institute" className="logo-img-large" />
-                  </div>
-                  <div className="institute-text">
-                    <h1>Shamsi Institute</h1>
-                    <p>Assessment Results - Admin View</p>
-                  </div>
-                </div>
-                <div className="result-badge">
-                  <div className={`badge ${passed ? 'badge-pass' : 'badge-fail'}`}>
-                    {passed ? 'PASSED' : 'FAILED'}
-                  </div>
-                </div>
-              </div>
+        {/* Center Section - Navigation Tabs */}
+        <div className="navbar-center">
+          <div className="nav-tabs-container">
+            <button 
+              className={`nav-tab ${activeTab === 'dashboard' ? 'active' : ''}`}
+              onClick={() => setActiveTab('dashboard')}
+            >
+              <span className="tab-text">Dashboard</span>
+            </button>
+            
+            <button 
+              className={`nav-tab ${activeTab === 'results' ? 'active' : ''}`}
+              onClick={() => setActiveTab('results')}
+            >
+              <span className="tab-text">Results</span>
+              {allResults.length > 0 && (
+                <span className="tab-badge">{allResults.length}</span>
+              )}
+            </button>
+            
+            <button 
+              className={`nav-tab ${activeTab === 'questions' ? 'active' : ''}`}
+              onClick={() => setActiveTab('questions')}
+            >
+              <span className="tab-text">Questions</span>
+              {allQuestions.length > 0 && (
+                <span className="tab-badge">{allQuestions.length}</span>
+              )}
+            </button>
+            
+            <button 
+              className={`nav-tab ${activeTab === 'config' ? 'active' : ''}`}
+              onClick={() => setActiveTab('config')}
+            >
+              <span className="tab-text">Config</span>
+            </button>
+          </div>
+        </div>
 
-              <div className="result-card">
-                {/* Hero Section */}
-                <div className="result-hero">
-                  <div className="hero-icon">
-                    {performance.emoji}
-                  </div>
-                  <h2 className="result-title">
-                    {performance.text}
-                  </h2>
-                  <p className="result-subtitle">
-                    {result.course || 'Web Development'} Assessment
-                  </p>
-                </div>
-
-                {/* Student Info */}
-                <div className="student-info-section">
-                  <div className="info-card">
-                    <div className="info-row">
-                      <span className="info-label">👤 Student Name:</span>
-                      <span className="info-value">{result.studentInfo?.name || 'N/A'}</span>
-                    </div>
-                    <div className="info-row">
-                      <span className="info-label">🎫 Roll Number:</span>
-                      <span className="info-value">{result.studentInfo?.rollNumber || 'N/A'}</span>
-                    </div>
-                    <div className="info-row">
-                      <span className="info-label">📚 Course:</span>
-                      <span className="info-value">{result.course || 'Web Development'}</span>
-                    </div>
-                    <div className="info-row">
-                      <span className="info-label">📅 Date:</span>
-                      <span className="info-value">
-                        {result.date ? new Date(result.date).toLocaleDateString() : 'N/A'}
-                      </span>
-                    </div>
-                    <div className="info-row">
-                      <span className="info-label">⏱️ Time Taken:</span>
-                      <span className="info-value">{formatTime(result.timeTaken)}</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Score Display */}
-                <div className="score-summary">
-                  <div className={`main-score ${!passed ? 'failed-score' : ''}`}>
-                    {/* Position Trophy for top 3 */}
-                    {position.position && position.position <= 3 && (
-                      <div className="position-trophy">
-                        {position.trophy}
-                      </div>
-                    )}
-                    
-                    {/* Position Badge */}
-                    {position.position && (
-                      <div className={`position-badge ${
-                        position.position === 1 ? 'first-position' :
-                        position.position === 2 ? 'second-position' :
-                        position.position === 3 ? 'third-position' : ''
-                      }`}>
-                        {position.position === 1 ? '🥇 1st' :
-                         position.position === 2 ? '🥈 2nd' :
-                         position.position === 3 ? '🥉 3rd' :
-                         `Rank ${position.position}`}
-                      </div>
-                    )}
-
-                    <div className="score-label">Final Score</div>
-                    <div className="score-display">
-                      <span className="score-number">{validatedScore}</span> 
-                      <span className="score-total"> / {TOTAL_QUIZ_MARKS}</span>
-                    </div>
-                    
-                    {/* Performance Emoji */}
-                    <div className="score-percentage" style={{ color: performance.color }}>
-                      <span className={`performance-emoji emoji-${grade.performance.toLowerCase()}`}>
-                        {grade.emoji}
-                      </span>
-                      {percentage.toFixed(1)}%
-                    </div>
-                    
-                    <div className="score-grade" style={{ 
-                      backgroundColor: grade.color, 
-                      color: ['F', 'D'].includes(grade.grade) ? 'white' : '#2c3e50' 
-                    }}>
-                      Grade: {grade.grade}
-                    </div>
-
-                    {/* Passing Marks Info */}
-                    <div className="passing-info">
-                      <div className="passing-status">
-                        <span style={{ color: passed ? '#27ae60' : '#e74c3c', fontWeight: 'bold' }}>
-                          {passed ? '✅ PASS' : '❌ FAIL'}
-                        </span>
-                        <span className="passing-marks">
-                          ({validatedScore}/{PASSING_MARKS}+ required to pass)
-                        </span>
-                      </div>
-                      <div className="marks-difference" style={{ 
-                        color: passed ? '#27ae60' : '#e74c3c',
-                        fontSize: '0.9rem',
-                        marginTop: '0.3rem'
-                      }}>
-                        {passed 
-                          ? `✓ Passed by ${validatedScore - PASSING_MARKS} marks` 
-                          : `✗ Failed by ${PASSING_MARKS - validatedScore} marks`}
-                      </div>
-                    </div>
-
-                    {/* Position Message */}
-                    {position.message && (
-                      <div className="position-message">
-                        <h4>{position.trophy} {position.message}</h4>
-                        <p style={{ 
-                          color: passed ? '#27ae60' : '#e74c3c',
-                          fontSize: '0.9rem',
-                          opacity: 0.9
-                        }}>
-                          {passed ? 
-                            `Passed with ${validatedScore} marks (Minimum: ${PASSING_MARKS})` : 
-                            `Failed with ${validatedScore} marks (Required: ${PASSING_MARKS})`
-                          }
-                        </p>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Stats Grid */}
-                  <div className="stats-grid">
-                    <div className="stat-card">
-                      <div className="stat-icon">✅</div>
-                      <div className="stat-label">Correct Answers</div>
-                      <div className="stat-value">{correctAnswers}</div>
-                      <div style={{ 
-                        fontSize: '0.9rem', 
-                        color: '#27ae60',
-                        fontWeight: '600',
-                        marginTop: '0.5rem'
-                      }}>
-                        +{(correctAnswers * marksPerQuestion).toFixed(1)} marks
-                      </div>
-                    </div>
-                    
-                    <div className="stat-card">
-                      <div className="stat-icon">❌</div>
-                      <div className="stat-label">Incorrect Answers</div>
-                      <div className="stat-value">{incorrectAnswers}</div>
-                      <div style={{ 
-                        fontSize: '0.9rem', 
-                        color: '#e74c3c',
-                        fontWeight: '600',
-                        marginTop: '0.5rem'
-                      }}>
-                        {incorrectAnswers ? 'No marks deducted' : 'Perfect!'}
-                      </div>
-                    </div>
-                    
-                    <div className="stat-card">
-                      <div className="stat-icon">⏭️</div>
-                      <div className="stat-label">Unattempted</div>
-                      <div className="stat-value">{unattempted}</div>
-                      <div style={{ 
-                        fontSize: '0.9rem', 
-                        color: '#3498db',
-                        fontWeight: '600',
-                        marginTop: '0.5rem'
-                      }}>
-                        {unattempted ? 
-                          `-${(unattempted * marksPerQuestion).toFixed(1)} marks` : 
-                          'All attempted!'}
-                      </div>
-                    </div>
-                    
-                    <div className="stat-card">
-                      <div className="stat-icon">🎯</div>
-                      <div className="stat-label">Accuracy</div>
-                      <div className="stat-value">
-                        {accuracy.toFixed(1)}%
-                      </div>
-                      <div style={{ 
-                        fontSize: '0.9rem', 
-                        color: accuracy >= 70 ? '#27ae60' : '#f39c12',
-                        fontWeight: '600',
-                        marginTop: '0.5rem'
-                      }}>
-                        {accuracy >= 90 ? 'Excellent!' : 
-                         accuracy >= 70 ? 'Good!' : 
-                         'Needs improvement'}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Quiz Marks Info Card */}
-                  <div className="marks-info-card">
-                    <h4>📊 Quiz Marks Distribution</h4>
-                    <div className="marks-details">
-                      <div className="marks-row">
-                        <span className="marks-label">Total Quiz Marks:</span>
-                        <span className="marks-value">{TOTAL_QUIZ_MARKS}</span>
-                      </div>
-                      <div className="marks-row">
-                        <span className="marks-label">Passing Marks:</span>
-                        <span className="marks-value">{PASSING_MARKS} (60%)</span>
-                      </div>
-                      <div className="marks-row">
-                        <span className="marks-label">Your Score:</span>
-                        <span className="marks-value" style={{ 
-                          color: passed ? '#27ae60' : '#e74c3c',
-                          fontWeight: 'bold'
-                        }}>
-                          {validatedScore} ({percentage.toFixed(1)}%)
-                        </span>
-                      </div>
-                      <div className="marks-row">
-                        <span className="marks-label">Status:</span>
-                        <span className="marks-value" style={{ 
-                          color: passed ? '#27ae60' : '#e74c3c',
-                          fontWeight: 'bold'
-                        }}>
-                          {passed ? 'PASSED ✅' : 'FAILED ❌'}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Question-wise Analysis */}
-                <div className="question-analysis-section">
-                  <h3 className="analysis-title">📝 Question-wise Analysis</h3>
-                  <div className="analysis-grid">
-                    {result.randomizedQuestions && result.randomizedQuestions.length > 0 ? (
-                      result.randomizedQuestions.map((questionId, index) => {
-                        const question = allQuestions.find(q => q.id === questionId);
-                        const userAnswer = result.selectedAnswers?.[index];
-                        const isCorrect = userAnswer === question?.correctAnswer;
-                        const isAttempted = userAnswer !== undefined;
-                        
-                        return (
-                          <div key={index} className={`analysis-question ${isCorrect ? 'correct' : isAttempted ? 'incorrect' : 'unattempted'}`}>
-                            <div className="analysis-header">
-                              <span className="question-number">Q{index + 1}</span>
-                              <span className="question-status">
-                                {isCorrect ? '✅ Correct' : 
-                                 isAttempted ? '❌ Incorrect' : 
-                                 '⏭️ Unattempted'}
-                              </span>
-                              <span className="question-points">
-                                {question?.points || 10} points
-                              </span>
-                            </div>
-                            <div className="analysis-content">
-                              <p className="question-text">{question?.question || 'Question not found'}</p>
-                              
-                              {question && (
-                                <div className="options-analysis">
-                                  {question.options.map((option, optIndex) => (
-                                    <div 
-                                      key={optIndex}
-                                      className={`analysis-option ${
-                                        optIndex === question.correctAnswer ? 'correct-answer' :
-                                        optIndex === userAnswer ? 'user-answer' : ''
-                                      }`}
-                                    >
-                                      <span className="option-letter">
-                                        {String.fromCharCode(65 + optIndex)}
-                                      </span>
-                                      <span className="option-text">{option}</span>
-                                      {optIndex === question.correctAnswer && (
-                                        <span className="correct-badge">✓ Correct</span>
-                                      )}
-                                      {optIndex === userAnswer && userAnswer !== question.correctAnswer && (
-                                        <span className="incorrect-badge">✗ Your Answer</span>
-                                      )}
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })
-                    ) : (
-                      <div className="no-analysis-data">
-                        <p>No question data available for analysis</p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="result-footer">
-                <div className="footer-content">
-                  <p>© 2024 Shamsi Institute - Assessment Results (Admin View)</p>
-                  <p>Passing Criteria: {PASSING_MARKS}/{TOTAL_QUIZ_MARKS} marks ({PASSING_PERCENTAGE}%) required to pass</p>
-                </div>
-              </div>
-            </div>
+        {/* Right Section - Search and Actions */}
+        <div className="navbar-right">
+          <div className="search-container">
+            <input
+              type="text"
+              placeholder="Search..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="navbar-search"
+            />
+          </div>
+          
+          <div className="user-info">
+            <button 
+              onClick={forceRefresh}
+              disabled={loading}
+              className="refresh-button"
+              title="Refresh Data"
+            >
+              Refresh
+            </button>
+            
+            <button 
+              onClick={handleLogout}
+              className="logout-btn"
+              title="Logout"
+            >
+              Logout
+            </button>
           </div>
         </div>
       </div>
-    );
-  };
 
-  // Show Full Result View if active
-  if (showFullResultView && selectedResultForView) {
-    return <FullResultView result={selectedResultForView} onClose={closeFullResultView} />;
-  }
-
-  // Main Admin Panel UI
-  return (
-    <div className="vip-admin-panel">
-      {/* VIP Header */}
-      <header className="vip-admin-header">
-        <div className="vip-header-content">
-          <div className="vip-logo-section">
-            <div className="vip-logo">
-              <img src={shamsiLogo} alt="Shamsi Institute" />
-            </div>
-            <div className="vip-title">
-              <h1>🏛️ Shamsi Institute - VIP Admin Panel</h1>
-              <p>🎯 Complete Education Management System</p>
-            </div>
-          </div>
-          
-          <div className="vip-admin-stats">
-            <div className="vip-stat">
-              <div className="vip-stat-icon">📊</div>
-              <div className="vip-stat-info">
-                <span className="vip-stat-number">{allResults.length}</span>
-                <span className="vip-stat-label">Results</span>
-              </div>
-            </div>
-            <div className="vip-stat">
-              <div className="vip-stat-icon">❓</div>
-              <div className="vip-stat-info">
-                <span className="vip-stat-number">{allQuestions.length}</span>
-                <span className="vip-stat-label">Questions</span>
-              </div>
-            </div>
-            <div className="vip-stat">
-              <div className="vip-stat-icon">👥</div>
-              <div className="vip-stat-info">
-                <span className="vip-stat-number">
-                  {[...new Set(allResults.map(r => r.studentInfo?.name).filter(Boolean))].length}
-                </span>
-                <span className="vip-stat-label">Students</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="vip-admin-actions">
-          <button className="vip-action-btn danger" onClick={handleClearResults}>
-            🗑️ Clear Results
-          </button>
-          <button className="vip-action-btn back" onClick={onBack}>
-            ⬅ Back to Quiz
-          </button>
-        </div>
-      </header>
-
-      {/* VIP Navigation */}
-      <nav className="vip-admin-nav">
-        <div className="vip-nav-tabs">
-          <button 
-            className={`vip-nav-tab ${activeTab === 'dashboard' ? 'active' : ''}`}
-            onClick={() => setActiveTab('dashboard')}
-          >
-            📊 Dashboard
-          </button>
-          <button 
-            className={`vip-nav-tab ${activeTab === 'results' ? 'active' : ''}`}
-            onClick={() => setActiveTab('results')}
-          >
-            📈 Results
-          </button>
-          <button 
-            className={`vip-nav-tab ${activeTab === 'questions' ? 'active' : ''}`}
-            onClick={() => setActiveTab('questions')}
-          >
-            ❓ Questions
-          </button>
-          <button 
-            className={`vip-nav-tab ${activeTab === 'config' ? 'active' : ''}`}
-            onClick={() => setActiveTab('config')}
-          >
-            ⚙️ Configuration
-          </button>
-        </div>
-
-        {/* Search and Filter */}
-        <div className="vip-filters">
-          <div className="vip-search">
-            <input
-              type="text"
-              placeholder="🔍 Search students, courses..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="vip-search-input"
-            />
-          </div>
-          <div className="vip-filter">
-            <select 
-              value={selectedCategory} 
-              onChange={(e) => setSelectedCategory(e.target.value)}
-              className="vip-filter-select"
-            >
-              <option value="all">📚 All Courses</option>
-              {resultCategories.map((cat, idx) => (
-                <option key={idx} value={cat}>{cat}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-      </nav>
-
-      {/* VIP Content */}
-      <main className="vip-content">
+      {/* Main Content Area */}
+      <main className="admin-main">
+        
+        {/* Dashboard Tab */}
         {activeTab === 'dashboard' && (
-          <div className="vip-dashboard">
-            <div className="vip-dashboard-header">
-              <h2>📊 System Overview</h2>
-              <div className="vip-date">{new Date().toLocaleDateString('en-US', { 
-                weekday: 'long', 
-                year: 'numeric', 
-                month: 'long', 
-                day: 'numeric' 
-              })}</div>
+          <div className="dashboard-grid">
+            {/* Performance Overview */}
+            <div className="dashboard-card">
+              <h3 className="card-title">Performance Overview</h3>
+              <div className="performance-grid">
+                <div className="metric success-metric">
+                  <div className="metric-number">{passedStudents}</div>
+                  <div className="metric-label">Passed Students</div>
+                </div>
+                <div className="metric danger-metric">
+                  <div className="metric-number">{failedStudents}</div>
+                  <div className="metric-label">Failed Students</div>
+                </div>
+                <div className="metric primary-metric">
+                  <div className="metric-number">{avgPercentage}%</div>
+                  <div className="metric-label">Avg Score</div>
+                </div>
+                <div className="metric secondary-metric">
+                  <div className="metric-number">
+                    {allResults.length > 0 
+                      ? Math.round(allResults.reduce((sum, r) => sum + (r.timeTaken || 0), 0) / allResults.length / 60)
+                      : 0}m
+                  </div>
+                  <div className="metric-label">Avg Time</div>
+                </div>
+              </div>
             </div>
 
-            <div className="vip-dashboard-grid">
-              {/* Statistics Cards */}
-              <div className="vip-dashboard-card">
-                <h3>📈 Performance Statistics</h3>
-                <div className="vip-stats-grid-small">
-                  <div className="vip-stat-small">
-                    <div className="vip-stat-small-icon pass">✅</div>
-                    <div>
-                      <div className="vip-stat-small-number">
-                        {allResults.filter(r => calculatePercentageFromResult(r) >= 60).length}
-                      </div>
-                      <div className="vip-stat-small-label">Passed</div>
-                    </div>
-                  </div>
-                  <div className="vip-stat-small">
-                    <div className="vip-stat-small-icon fail">❌</div>
-                    <div>
-                      <div className="vip-stat-small-number">
-                        {allResults.filter(r => calculatePercentageFromResult(r) < 60).length}
-                      </div>
-                      <div className="vip-stat-small-label">Failed</div>
-                    </div>
-                  </div>
-                  <div className="vip-stat-small">
-                    <div className="vip-stat-small-icon time">⏱️</div>
-                    <div>
-                      <div className="vip-stat-small-number">
-                        {allResults.length > 0 
-                          ? Math.round(allResults.reduce((sum, r) => sum + (r.timeTaken || 0), 0) / allResults.length / 60)
-                          : 0}m
-                      </div>
-                      <div className="vip-stat-small-label">Avg Time</div>
-                    </div>
-                  </div>
-                  <div className="vip-stat-small">
-                    <div className="vip-stat-small-icon score">🎯</div>
-                    <div>
-                      <div className="vip-stat-small-number">
-                        {allResults.length > 0 
-                          ? Math.round(allResults.reduce((sum, r) => sum + calculatePercentageFromResult(r), 0) / allResults.length)
-                          : 0}%
-                      </div>
-                      <div className="vip-stat-small-label">Avg Score</div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Recent Results */}
-              <div className="vip-dashboard-card">
-                <h3>📋 Recent Results</h3>
-                <div className="vip-recent-results">
-                  {allResults.slice(-5).reverse().map((result, idx) => {
-                    const percentage = calculatePercentageFromResult(result);
-                    return (
-                      <div key={idx} className="vip-recent-result">
-                        <div className="vip-recent-info">
-                          <strong>{result.studentInfo?.name}</strong>
-                          <span>{result.course}</span>
+            {/* Recent Activity */}
+            <div className="dashboard-card">
+              <h3 className="card-title">Recent Activity</h3>
+              <div className="activity-list">
+                {allResults.slice(-5).reverse().map((result, idx) => {
+                  const percentage = calculatePercentage(result);
+                  const isPassed = percentage >= config.passingPercentage;
+                  
+                  return (
+                    <div key={idx} className={`activity-item ${isPassed ? 'passed' : 'failed'}`}>
+                      <div className="activity-info">
+                        <div className="activity-name">
+                          {result.studentInfo?.name || 'Anonymous Student'}
                         </div>
-                        <div className={`vip-recent-score ${percentage >= 60 ? 'pass' : 'fail'}`}>
-                          {percentage.toFixed(1)}%
+                        <div className="activity-meta">
+                          {result.course || 'General'} • {formatDate(result.date)}
                         </div>
                       </div>
-                    );
-                  })}
-                  {allResults.length === 0 && (
-                    <div className="vip-no-data">No results yet</div>
-                  )}
-                </div>
-              </div>
-
-              {/* Question Statistics */}
-              <div className="vip-dashboard-card">
-                <h3>📝 Question Bank</h3>
-                <div className="vip-question-stats">
-                  <div className="vip-question-stat">
-                    <span>Total Questions:</span>
-                    <strong>{questionStats.total}</strong>
-                  </div>
-                  <div className="vip-question-stat">
-                    <span>By Difficulty:</span>
-                    <div className="vip-difficulty-stats">
-                      <span className="vip-difficulty easy">Easy: {questionStats.byDifficulty.Easy}</span>
-                      <span className="vip-difficulty medium">Medium: {questionStats.byDifficulty.Medium}</span>
-                      <span className="vip-difficulty hard">Hard: {questionStats.byDifficulty.Hard}</span>
+                      <div className="activity-score">
+                        {percentage.toFixed(1)}%
+                      </div>
                     </div>
+                  );
+                })}
+                {allResults.length === 0 && (
+                  <div className="empty-state">
+                    <p>No recent activity</p>
+                    <p>Students haven't taken any quizzes yet</p>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Question Bank Stats */}
+            <div className="dashboard-card">
+              <h3 className="card-title">Question Bank Stats</h3>
+              <div className="question-stats">
+                <div className="stats-item total-questions">
+                  <span>Total Questions:</span>
+                  <strong>{allQuestions.length}</strong>
+                </div>
+                
+                <div className="stats-item difficulty-stats">
+                  <span>Difficulty Distribution:</span>
+                  <div className="difficulty-tags">
+                    <span className="difficulty-tag easy">
+                      Easy: {allQuestions.filter(q => q.difficulty === 'Easy').length}
+                    </span>
+                    <span className="difficulty-tag medium">
+                      Medium: {allQuestions.filter(q => q.difficulty === 'Medium').length}
+                    </span>
+                    <span className="difficulty-tag hard">
+                      Hard: {allQuestions.filter(q => q.difficulty === 'Hard').length}
+                    </span>
+                  </div>
+                </div>
+                
+                <div className="stats-item course-stats">
+                  <span>Top Categories:</span>
+                  <div className="categories-box">
+                    {Object.entries(allQuestions.reduce((acc, q) => {
+                      const course = q.category || 'Uncategorized';
+                      acc[course] = (acc[course] || 0) + 1;
+                      return acc;
+                    }, {}))
+                      .sort((a, b) => b[1] - a[1])
+                      .slice(0, 3)
+                      .map(([course, count]) => (
+                        <div key={course} className="category-box-item">
+                          <div className="category-box-name">{course}</div>
+                          <div className="category-box-count">{count} questions</div>
+                        </div>
+                      ))}
+                    {allQuestions.length === 0 && (
+                      <div className="no-categories">No categories found</div>
+                    )}
                   </div>
                 </div>
               </div>
+            </div>
 
-              {/* Quick Actions */}
-              <div className="vip-dashboard-card">
-                <h3>⚡ Quick Actions</h3>
-                <div className="vip-quick-actions">
-                  <button className="vip-quick-btn" onClick={() => setActiveTab('questions')}>
-                    ➕ Add Question
-                  </button>
-                  <button className="vip-quick-btn" onClick={() => window.print()}>
-                    🖨️ Print Report
-                  </button>
-                  <button className="vip-quick-btn" onClick={handleSaveConfig}>
-                    ⚙️ Save Config
-                  </button>
+            {/* Quick Actions */}
+            <div className="dashboard-card">
+              <h3 className="card-title">Quick Actions</h3>
+              <div className="quick-actions-grid">
+                <button 
+                  onClick={() => setActiveTab('questions')}
+                  className="quick-action add-question"
+                >
+                  <span className="action-text">Add Question</span>
+                </button>
+                
+                <button 
+                  onClick={handleSaveConfig}
+                  className="quick-action save-config"
+                >
+                  <span className="action-text">Save Config</span>
+                </button>
+                
+                <button 
+                  onClick={() => setActiveTab('results')}
+                  className="quick-action view-results"
+                >
+                  <span className="action-text">View Results</span>
+                </button>
+                
+                <button 
+                  onClick={forceRefresh}
+                  disabled={loading}
+                  className={`quick-action refresh-data ${loading ? 'loading' : ''}`}
+                >
+                  <span className="action-text">{loading ? 'Refreshing...' : 'Refresh Data'}</span>
+                </button>
+                
+                <button 
+                  onClick={handleClearResults}
+                  className="quick-action delete-all-results"
+                >
+                  <span className="action-text">Clear Results</span>
+                </button>
+                
+                <button 
+                  onClick={handleDeleteAllQuestions}
+                  className="quick-action delete-all-questions"
+                >
+                  <span className="action-text">Delete All Questions</span>
+                </button>
+              </div>
+              
+              <div className="system-status">
+                <h4>System Status</h4>
+                <div className="status-list">
+                  <div className="status-item">
+                    <span className={`status-dot ${backendConnected ? 'connected' : 'disconnected'}`}></span>
+                    <span>Backend Connection</span>
+                    <span className={`status-value ${backendConnected ? 'connected' : 'disconnected'}`}>
+                      {backendConnected ? 'Connected' : 'Disconnected'}
+                    </span>
+                  </div>
+                  <div className="status-item">
+                    <span className="status-dot healthy"></span>
+                    <span>Question Bank</span>
+                    <span className="status-value healthy">
+                      {allQuestions.length} questions
+                    </span>
+                  </div>
+                  <div className="status-item">
+                    <span className="status-dot healthy"></span>
+                    <span>Results Database</span>
+                    <span className="status-value healthy">
+                      {allResults.length} records
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
         )}
 
+        {/* Results Tab - UPDATED UI */}
         {activeTab === 'results' && (
-          <div className="vip-results-container">
-            <div className="vip-results-header">
-              <h2>📈 All Results ({filteredResults.length})</h2>
-              <div className="vip-results-summary">
-                <span>Passing: ≥60%</span>
-                <span>Total Students: {[...new Set(filteredResults.map(r => r.studentInfo?.name).filter(Boolean))].length}</span>
+          <div className="results-section">
+            <div className="section-header">
+              <div className="section-header-left">
+                <h2>Quiz Results</h2>
+                <div className="section-subtitle">
+                  Total: {allResults.length} results • 
+                  Passed: {passedStudents} • 
+                  Failed: {failedStudents}
+                </div>
+              </div>
+              
+              <div className="section-header-right">
+                <div className="filter-controls">
+                  <select 
+                    value={selectedCategory}
+                    onChange={(e) => setSelectedCategory(e.target.value)}
+                    className="category-filter"
+                  >
+                    <option value="all">All Categories</option>
+                    {resultCategories.filter(cat => cat !== 'all').map((cat, idx) => (
+                      <option key={idx} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="action-buttons">
+                  <button 
+                    onClick={handleClearResults}
+                    className="action-button clear-results-btn"
+                  >
+                    Clear All Results
+                  </button>
+                </div>
               </div>
             </div>
 
-            {filteredResults.length > 0 ? (
-              <div className="vip-results-table-container">
-                <table className="vip-results-table">
+            {allResults.length > 0 ? (
+              <div className="results-table-container">
+                <table className="results-table">
                   <thead>
                     <tr>
                       <th>#</th>
@@ -962,60 +839,53 @@ const AdminPanel = ({ onBack, questions, quizConfig, setQuizConfig }) => {
                       <th>Course</th>
                       <th>Score</th>
                       <th>Percentage</th>
-                      <th>Grade</th>
-                      <th>Time</th>
+                      <th>Time Taken</th>
                       <th>Date</th>
-                      <th>Actions</th>
+                      <th>Status</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredResults.map((result, index) => {
-                      const percentage = calculatePercentageFromResult(result);
-                      const score = calculateScoreFromResult(result);
-                      const isPassed = percentage >= 60;
-                      const grade = getGrade(percentage);
+                      const percentage = calculatePercentage(result);
+                      const isPassed = percentage >= config.passingPercentage;
                       
                       return (
-                        <tr key={index}>
-                          <td>{index + 1}</td>
+                        <tr key={index} onClick={() => handleViewResultDetails(result)} className="clickable-row">
+                          <td className="index">{index + 1}</td>
                           <td>
-                            <div className="vip-student-cell">
-                              <strong>{result.studentInfo?.name || 'Unknown'}</strong>
-                              <small>ID: {result.studentInfo?.rollNumber || 'N/A'}</small>
-                            </div>
+                            <div className="student-name">{result.studentInfo?.name || 'N/A'}</div>
+                            <div className="student-id">Roll: {result.studentInfo?.rollNumber || 'N/A'}</div>
                           </td>
-                          <td>{result.course || 'N/A'}</td>
-                          <td>{score}</td>
                           <td>
-                            <div className="vip-percentage-cell">
-                              <span className={`vip-percentage-value ${isPassed ? 'pass' : 'fail'}`}>
-                                {percentage.toFixed(1)}%
-                              </span>
-                              <div className="vip-percentage-bar">
+                            <span className="course-badge">{result.course || 'General'}</span>
+                          </td>
+                          <td className="score">
+                            {result.correctAnswers || 0}/{result.totalQuestions || 0}
+                          </td>
+                          <td>
+                            <div className="percentage-value">
+                              <div className="percentage-bar">
                                 <div 
-                                  className="vip-percentage-fill" 
-                                  style={{ 
-                                    width: `${Math.min(percentage, 100)}%`,
-                                    backgroundColor: isPassed ? '#27ae60' : '#e74c3c'
+                                  className="percentage-fill"
+                                  style={{
+                                    width: `${percentage}%`,
+                                    background: isPassed ? '#10b981' : '#ef4444'
                                   }}
                                 ></div>
                               </div>
+                              <span>{percentage.toFixed(1)}%</span>
                             </div>
                           </td>
                           <td>
-                            <span className="vip-grade-badge" style={{ backgroundColor: grade.color }}>
-                              {grade.emoji} {grade.grade}
+                            <span className="time-badge">
+                              {formatTime(result.timeTaken)}
                             </span>
                           </td>
-                          <td>{formatTime(result.timeTaken)}</td>
-                          <td>{result.date ? new Date(result.date).toLocaleDateString() : 'N/A'}</td>
+                          <td className="date">{formatDate(result.date)}</td>
                           <td>
-                            <button 
-                              className="vip-view-btn"
-                              onClick={() => handleViewFullResult(result)}
-                            >
-                              👁️ View Full Result
-                            </button>
+                            <span className={`status-badge ${isPassed ? 'passed' : 'failed'}`}>
+                              {isPassed ? 'Passed' : 'Failed'}
+                            </span>
                           </td>
                         </tr>
                       );
@@ -1024,393 +894,548 @@ const AdminPanel = ({ onBack, questions, quizConfig, setQuizConfig }) => {
                 </table>
               </div>
             ) : (
-              <div className="vip-empty-state">
-                <div className="vip-empty-icon">📭</div>
+              <div className="empty-state">
                 <h3>No Results Found</h3>
-                <p>Try adjusting your search or filters</p>
+                <p>Students haven't taken any quizzes yet</p>
+                <p>Results will appear here after students complete assessments</p>
               </div>
             )}
           </div>
         )}
 
+        {/* Questions Tab - UPDATED UI */}
         {activeTab === 'questions' && (
-          <div className="vip-questions-container">
-            <div className="vip-questions-header">
-              <h2>❓ Question Management</h2>
-              <div className="vip-questions-stats">
-                <span>Total: {filteredQuestions.length}</span>
-                <span>By Course: {Object.keys(questionStats.byCategory).length}</span>
+          <div className="questions-section">
+            <div className="section-header">
+              <div className="section-header-left">
+                <h2>Question Bank</h2>
+                <div className="section-subtitle">
+                  Total: {allQuestions.length} custom questions • 
+                  Categories: {allCategories.length}
+                </div>
               </div>
+              
+              {/* <div className="section-header-right">
+                <div className="action-buttons">
+                  <button 
+                    onClick={resetQuestionForm}
+                    className="action-button primary"
+                  >
+                    {editingQuestion ? 'Cancel Edit' : 'Add New Question'}
+                  </button>
+                  <div className="import-export-buttons">
+                    <label className="import-btn">
+                      <input 
+                        type="file" 
+                        accept=".json" 
+                        onChange={importQuestions}
+                        style={{ display: 'none' }}
+                      />
+                    </label>
+                    <button onClick={exportQuestions} className="export-btn">
+                    </button>
+                  </div>
+                </div>
+              </div> */}
             </div>
 
-            <div className="vip-questions-grid">
-              {/* Add/Edit Question Form */}
-              <div className="vip-question-form-card">
-                <h3>{editingQuestion ? '✏️ Edit Question' : '➕ Add New Question'}</h3>
+            {/* Add/Edit Question Form */}
+            <div className="question-form-container">
+              <h3>{editingQuestion ? 'Edit Question' : 'Add New Question'}</h3>
+              
+              <div className="form-grid">
+                <div className="form-group full-width">
+                  <label className="required-label">Question *</label>
+                  <textarea 
+                    value={newQuestion.question}
+                    onChange={(e) => setNewQuestion({...newQuestion, question: e.target.value})}
+                    placeholder="Enter the question text..."
+                    rows="3"
+                    className="question-textarea"
+                  />
+                  <div className="char-count">
+                    {newQuestion.question.length}/500 characters
+                  </div>
+                </div>
                 
-                <div className="vip-form-group">
-                  <label>Select Course *</label>
-                  <select
-                    value={selectedCourse}
-                    onChange={(e) => {
-                      setSelectedCourse(e.target.value);
-                      if (e.target.value !== 'all') {
-                        setNewQuestion({...newQuestion, category: e.target.value});
-                      }
-                    }}
-                    className="vip-form-select"
+                <div className="form-group">
+                  <label className="required-label">Category/Course *</label>
+                  <select 
+                    value={newQuestion.category}
+                    onChange={(e) => setNewQuestion({...newQuestion, category: e.target.value})}
+                    className="category-select"
                   >
-                    <option value="all">📚 Select Course</option>
                     {courseOptions.map((course, idx) => (
                       <option key={idx} value={course}>{course}</option>
                     ))}
                   </select>
                 </div>
-
-                <div className="vip-form-group">
-                  <label>Category *</label>
-                  <input
-                    type="text"
-                    value={editingQuestion?.category || newQuestion.category}
-                    onChange={(e) => editingQuestion 
-                      ? setEditingQuestion({...editingQuestion, category: e.target.value})
-                      : setNewQuestion({...newQuestion, category: e.target.value})
-                    }
-                    placeholder="Enter category"
-                    className="vip-form-input"
-                  />
-                </div>
-
-                <div className="vip-form-group">
-                  <label>Question Text *</label>
-                  <textarea
-                    value={editingQuestion?.question || newQuestion.question}
-                    onChange={(e) => editingQuestion 
-                      ? setEditingQuestion({...editingQuestion, question: e.target.value})
-                      : setNewQuestion({...newQuestion, question: e.target.value})
-                    }
-                    placeholder="Enter question..."
-                    rows="4"
-                    className="vip-form-textarea"
-                  />
-                </div>
-
-                <div className="vip-form-row">
-                  <div className="vip-form-group">
-                    <label>Difficulty</label>
-                    <select
-                      value={editingQuestion?.difficulty || newQuestion.difficulty}
-                      onChange={(e) => editingQuestion 
-                        ? setEditingQuestion({...editingQuestion, difficulty: e.target.value})
-                        : setNewQuestion({...newQuestion, difficulty: e.target.value})
-                      }
-                      className="vip-form-select"
-                    >
-                      <option value="Easy">🥉 Easy</option>
-                      <option value="Medium">🥈 Medium</option>
-                      <option value="Hard">🥇 Hard</option>
-                    </select>
+                
+                <div className="form-group">
+                  <label>Difficulty</label>
+                  <div className="difficulty-buttons">
+                    {['Easy', 'Medium', 'Hard'].map((level) => (
+                      <button
+                        key={level}
+                        type="button"
+                        className={`difficulty-btn ${newQuestion.difficulty === level ? 'active' : ''}`}
+                        onClick={() => setNewQuestion({...newQuestion, difficulty: level})}
+                      >
+                        {level}
+                      </button>
+                    ))}
                   </div>
-                  
-                  <div className="vip-form-group">
-                    <label>Points</label>
-                    <input
-                      type="number"
-                      value={editingQuestion?.points || newQuestion.points}
-                      onChange={(e) => editingQuestion 
-                        ? setEditingQuestion({...editingQuestion, points: parseInt(e.target.value) || 10})
-                        : setNewQuestion({...newQuestion, points: parseInt(e.target.value) || 10})
-                      }
-                      min="1"
-                      max="100"
-                      className="vip-form-input"
+                </div>
+                
+                <div className="form-group">
+                  <label>Points</label>
+                  <div className="points-input-wrapper">
+                    <input 
+                      type="range" 
+                      min="1" 
+                      max="50" 
+                      value={newQuestion.points}
+                      onChange={(e) => setNewQuestion({...newQuestion, points: parseInt(e.target.value) || 10})}
+                      className="points-slider"
                     />
+                    <span className="points-value">{newQuestion.points} points</span>
                   </div>
                 </div>
-
-                <div className="vip-options-section">
-                  <h4>Options *</h4>
-                  {(editingQuestion?.options || newQuestion.options).map((option, idx) => (
-                    <div key={idx} className="vip-option-input">
+                
+                <div className="form-group">
+                  <label>Hint (Optional)</label>
+                  <input 
+                    type="text" 
+                    value={newQuestion.hint}
+                    onChange={(e) => setNewQuestion({...newQuestion, hint: e.target.value})}
+                    placeholder="Optional hint for students..."
+                    className="hint-input"
+                  />
+                </div>
+                
+                <div className="form-group">
+                  <label>Explanation (Optional)</label>
+                  <textarea 
+                    value={newQuestion.explanation}
+                    onChange={(e) => setNewQuestion({...newQuestion, explanation: e.target.value})}
+                    placeholder="Optional explanation for the correct answer..."
+                    rows="2"
+                    className="explanation-textarea"
+                  />
+                </div>
+              </div>
+              
+              <div className="options-section">
+                <h4 className="required-label">Options *</h4>
+                
+                <div className="option-tabs">
+                  {newQuestion.options.map((option, index) => (
+                    <button
+                      key={index}
+                      type="button"
+                      className={`option-tab ${activeOptionTab === index ? 'active' : ''} ${
+                        index === newQuestion.correctAnswer ? 'correct' : ''
+                      }`}
+                      onClick={() => handleOptionTabClick(index)}
+                    >
+                      Option {index + 1}
+                      {index === newQuestion.correctAnswer && ' (Correct)'}
+                    </button>
+                  ))}
+                </div>
+                
+                <div className="active-option-container">
+                  <div className="option-input-header">
+                    <span className="option-label">Option {activeOptionTab + 1}</span>
+                    <label className="correct-option-label">
                       <input
                         type="radio"
                         name="correctAnswer"
-                        checked={(editingQuestion?.correctAnswer || newQuestion.correctAnswer) === idx}
-                        onChange={() => editingQuestion 
-                          ? setEditingQuestion({...editingQuestion, correctAnswer: idx})
-                          : setNewQuestion({...newQuestion, correctAnswer: idx})
-                        }
-                        className="vip-option-radio"
+                        checked={newQuestion.correctAnswer === activeOptionTab}
+                        onChange={() => setNewQuestion({...newQuestion, correctAnswer: activeOptionTab})}
+                        className="correct-radio"
                       />
-                      <input
-                        type="text"
-                        value={option}
-                        onChange={(e) => {
-                          if (editingQuestion) {
-                            const newOptions = [...editingQuestion.options];
-                            newOptions[idx] = e.target.value;
-                            setEditingQuestion({...editingQuestion, options: newOptions});
-                          } else {
-                            const newOptions = [...newQuestion.options];
-                            newOptions[idx] = e.target.value;
-                            setNewQuestion({...newQuestion, options: newOptions});
-                          }
-                        }}
-                        placeholder={`Option ${idx + 1}`}
-                        className="vip-option-text"
-                      />
-                      <span className="vip-option-number">{idx + 1}</span>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="vip-form-actions">
-                  {editingQuestion ? (
-                    <>
-                      <button className="vip-save-btn" onClick={handleSaveEdit}>
-                        💾 Save Changes
-                      </button>
-                      <button className="vip-cancel-btn" onClick={() => setEditingQuestion(null)}>
-                        ✕ Cancel
-                      </button>
-                    </>
-                  ) : (
-                    <button className="vip-add-btn" onClick={handleAddQuestion}>
-                      ➕ Add Question
-                    </button>
-                  )}
+                      <span className="correct-text">Mark as Correct Answer</span>
+                    </label>
+                  </div>
+                  <textarea
+                    value={newQuestion.options[activeOptionTab]}
+                    onChange={(e) => handleOptionChange(activeOptionTab, e.target.value)}
+                    placeholder={`Enter text for option ${activeOptionTab + 1}...`}
+                    rows="3"
+                    className="option-textarea"
+                  />
+                  <div className="option-char-count">
+                    {newQuestion.options[activeOptionTab].length}/200 characters
+                  </div>
                 </div>
               </div>
-
-              {/* Questions List */}
-              <div className="vip-questions-list-card">
-                <h3>📋 Question Bank ({filteredQuestions.length})</h3>
-                
-                {filteredQuestions.length > 0 ? (
-                  <div className="vip-questions-list">
-                    {filteredQuestions.map((question, idx) => (
-                      <div key={idx} className="vip-question-item">
-                        <div className="vip-question-header">
-                          <div className="vip-question-meta">
-                            <span className="vip-question-id">Q{idx + 1}</span>
-                            <span className={`vip-question-difficulty ${question.difficulty?.toLowerCase()}`}>
-                              {question.difficulty}
-                            </span>
-                            <span className="vip-question-points">{question.points || 10} pts</span>
-                          </div>
-                          <div className="vip-question-actions">
-                            <button 
-                              className="vip-edit-btn"
-                              onClick={() => handleEditQuestion(question)}
-                            >
-                              ✏️ Edit
-                            </button>
-                            <button 
-                              className="vip-delete-btn"
-                              onClick={() => handleDeleteQuestion(question.id)}
-                            >
-                              🗑️ Delete
-                            </button>
-                          </div>
-                        </div>
-                        
-                        <div className="vip-question-body">
-                          <p className="vip-question-text">{question.question}</p>
-                          
-                          <div className="vip-question-category">
-                            <strong>Category:</strong> {question.category}
-                            {question.course && <span> | <strong>Course:</strong> {question.course}</span>}
-                          </div>
-                          
-                          <div className="vip-options-list">
-                            {question.options.map((opt, optIdx) => (
-                              <div 
-                                key={optIdx} 
-                                className={`vip-option-display ${optIdx === question.correctAnswer ? 'correct' : ''}`}
-                              >
-                                <span className="vip-option-number">{optIdx + 1}</span>
-                                <span className="vip-option-text">{opt}</span>
-                                {optIdx === question.correctAnswer && (
-                                  <span className="vip-correct-badge">✓ Correct</span>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="vip-empty-questions">
-                    <div className="vip-empty-icon">❓</div>
-                    <h4>No Questions Found</h4>
-                    <p>Add your first question using the form!</p>
-                  </div>
+              
+              <div className="form-actions">
+                <button 
+                  onClick={editingQuestion ? handleUpdateQuestion : handleAddQuestion}
+                  className="save-question-btn primary"
+                  disabled={
+                    !newQuestion.question.trim() || 
+                    !newQuestion.category.trim() ||
+                    newQuestion.options.some(opt => !opt.trim())
+                  }
+                >
+                  {editingQuestion ? 'Update Question' : 'Save Question'}
+                </button>
+                {editingQuestion && (
+                  <button 
+                    onClick={resetQuestionForm}
+                    className="cancel-edit-btn secondary"
+                  >
+                    Cancel Edit
+                  </button>
                 )}
               </div>
+            </div>
+
+            {/* Questions List */}
+            <div className="questions-list-container">
+              <div className="list-header">
+                <h3>Custom Questions List</h3>
+                <div className="list-stats">
+                  <span className="question-count">{allQuestions.length} questions</span>
+                </div>
+              </div>
+              
+              {allQuestions.length > 0 ? (
+                <div className="questions-table-container">
+                  <table className="questions-table">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Question</th>
+                        <th>Category</th>
+                        <th>Difficulty</th>
+                        <th>Points</th>
+                        <th>Options</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {allQuestions.map((question, index) => (
+                        <tr key={question.id || index}>
+                          <td className="index">{index + 1}</td>
+                          <td>
+                            <div className="question-text-preview">
+                              {question.question.length > 100 
+                                ? question.question.substring(0, 100) + '...'
+                                : question.question}
+                            </div>
+                          </td>
+                          <td>
+                            <span className="category-badge">{question.category || 'Uncategorized'}</span>
+                          </td>
+                          <td>
+                            <span className={`difficulty-badge ${question.difficulty?.toLowerCase()}`}>
+                              {question.difficulty || 'Medium'}
+                            </span>
+                          </td>
+                          <td>
+                            <span className="points-badge">{question.points || 10} pts</span>
+                          </td>
+                          <td>
+                            <div className="options-preview">
+                              {question.options?.map((option, optIndex) => (
+                                <span 
+                                  key={optIndex} 
+                                  className={`option-preview ${optIndex === question.correctAnswer ? 'correct' : ''}`}
+                                >
+                                  {String.fromCharCode(65 + optIndex)}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                          <td>
+                            <div className="question-actions">
+                              <button 
+                                onClick={() => handleEditQuestion(question)}
+                                className="action-btn edit-btn"
+                              >
+                                Edit
+                              </button>
+                              <button 
+                                onClick={() => handleDeleteQuestion(question.id || index)}
+                                className="action-btn delete-btn"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="empty-state">
+                  <h3>No Custom Questions Found</h3>
+                  <p>Add your first question using the form above</p>
+                  <p>Only custom questions will be shown in assessment</p>
+                </div>
+              )}
             </div>
           </div>
         )}
 
+        {/* Config Tab - UPDATED UI */}
         {activeTab === 'config' && (
-          <div className="vip-config-container">
-            <div className="vip-config-header">
-              <h2>⚙️ System Configuration</h2>
-              <div className="vip-config-info">
-                <span>Current Settings</span>
+          <div className="config-section">
+            <div className="section-header">
+              <div className="section-header-left">
+                <h2>Quiz Configuration</h2>
+                <div className="section-subtitle">
+                  Configure assessment settings and system preferences
+                </div>
+              </div>
+              
+              <div className="section-header-right">
+                <div className="action-buttons">
+                  <button 
+                    onClick={handleSaveConfig}
+                    className="action-button primary save-config-btn"
+                  >
+                    Save Configuration
+                  </button>
+                  <button 
+                    onClick={() => setConfig({
+                      passingPercentage: 60,
+                      timeLimit: 1800,
+                      showTimer: true,
+                      randomizeQuestions: true,
+                      showResultsImmediately: true,
+                      maxAttempts: 3,
+                      allowReview: true,
+                      questionsPerQuiz: 20
+                    })}
+                    className="action-button secondary reset-btn"
+                  >
+                    Reset to Default
+                  </button>
+                </div>
               </div>
             </div>
 
-            <div className="vip-config-grid">
-              <div className="vip-config-card">
-                <h3>🎯 Quiz Settings</h3>
-                <div className="vip-config-form">
-                  <div className="vip-config-group">
-                    <label>Passing Percentage (%)</label>
-                    <div className="vip-config-input-group">
-                      <input
-                        type="range"
-                        min="0"
-                        max="100"
-                        value={config.passingPercentage || 60}
+            <div className="config-grid">
+              {/* Assessment Settings */}
+              <div className="config-card">
+                <div className="config-card-header">
+                  <h3>Assessment Settings</h3>
+                  <span className="card-icon">⚙️</span>
+                </div>
+                
+                <div className="config-items">
+                  <div className="config-item">
+                    <label>Passing Percentage</label>
+                    <div className="config-input-with-value">
+                      <input 
+                        type="range" 
+                        min="0" 
+                        max="100" 
+                        value={config.passingPercentage}
                         onChange={(e) => setConfig({...config, passingPercentage: parseInt(e.target.value)})}
-                        className="vip-config-slider"
+                        className="config-slider"
                       />
-                      <input
-                        type="number"
-                        min="0"
-                        max="100"
-                        value={config.passingPercentage || 60}
-                        onChange={(e) => setConfig({...config, passingPercentage: parseInt(e.target.value) || 60})}
-                        className="vip-config-number"
-                      />
+                      <div className="config-value-display">
+                        <span className="value">{config.passingPercentage}%</span>
+                      </div>
+                    </div>
+                    <div className="config-description">
+                      Minimum percentage required to pass the assessment
                     </div>
                   </div>
-
-                  <div className="vip-config-group">
-                    <label>Time Limit (minutes)</label>
-                    <div className="vip-config-input-group">
-                      <input
-                        type="range"
-                        min="5"
-                        max="120"
-                        value={(config.timeLimit || 1800) / 60}
-                        onChange={(e) => setConfig({...config, timeLimit: parseInt(e.target.value) * 60})}
-                        className="vip-config-slider"
+                  
+                  <div className="config-item">
+                    <label>Time Limit (seconds)</label>
+                    <div className="config-input-group">
+                      <input 
+                        type="number" 
+                        min="60" 
+                        max="7200" 
+                        value={config.timeLimit}
+                        onChange={(e) => setConfig({...config, timeLimit: parseInt(e.target.value)})}
+                        className="config-number-input"
                       />
-                      <input
-                        type="number"
-                        min="5"
-                        max="120"
-                        value={(config.timeLimit || 1800) / 60}
-                        onChange={(e) => setConfig({...config, timeLimit: (parseInt(e.target.value) || 30) * 60})}
-                        className="vip-config-number"
-                      />
+                      <span className="input-suffix">sec</span>
+                    </div>
+                    <div className="config-description">
+                      Total time allowed for the assessment (1 min - 2 hours)
                     </div>
                   </div>
-
-                  <div className="vip-config-group">
-                    <label className="vip-config-checkbox">
-                      <input
-                        type="checkbox"
-                        checked={config.showTimer || true}
-                        onChange={(e) => setConfig({...config, showTimer: e.target.checked})}
+                  
+                  <div className="config-item">
+                    <label>Questions Per Quiz</label>
+                    <div className="config-input-group">
+                      <input 
+                        type="number" 
+                        min="1" 
+                        max="100" 
+                        value={config.questionsPerQuiz}
+                        onChange={(e) => setConfig({...config, questionsPerQuiz: parseInt(e.target.value)})}
+                        className="config-number-input"
                       />
-                      <span className="vip-checkbox-label">⏱️ Show Timer</span>
-                    </label>
+                    </div>
+                    <div className="config-description">
+                      Number of questions to show in each assessment
+                    </div>
                   </div>
-
-                  <div className="vip-config-group">
-                    <label className="vip-config-checkbox">
-                      <input
-                        type="checkbox"
-                        checked={config.randomizeQuestions || true}
-                        onChange={(e) => setConfig({...config, randomizeQuestions: e.target.checked})}
+                  
+                  <div className="config-item">
+                    <label>Maximum Attempts</label>
+                    <div className="config-input-group">
+                      <input 
+                        type="number" 
+                        min="1" 
+                        max="10" 
+                        value={config.maxAttempts}
+                        onChange={(e) => setConfig({...config, maxAttempts: parseInt(e.target.value)})}
+                        className="config-number-input"
                       />
-                      <span className="vip-checkbox-label">🎲 Randomize Questions</span>
-                    </label>
+                    </div>
+                    <div className="config-description">
+                      Maximum number of attempts allowed per student
+                    </div>
                   </div>
-
-                  <div className="vip-config-group">
-                    <label className="vip-config-checkbox">
-                      <input
-                        type="checkbox"
-                        checked={config.showResultsImmediately || false}
-                        onChange={(e) => setConfig({...config, showResultsImmediately: e.target.checked})}
-                      />
-                      <span className="vip-checkbox-label">⚡ Show Results Immediately</span>
-                    </label>
-                  </div>
-
-                  <button className="vip-config-save-btn" onClick={handleSaveConfig}>
-                    💾 Save Configuration
-                  </button>
                 </div>
               </div>
 
-              <div className="vip-config-card">
-                <h3>📊 System Information</h3>
-                <div className="vip-system-info">
-                  <div className="vip-info-item">
-                    <span className="vip-info-label">Total Questions:</span>
-                    <span className="vip-info-value">{allQuestions.length}</span>
+              {/* Display Settings */}
+              <div className="config-card">
+                <div className="config-card-header">
+                  <h3>Display Settings</h3>
+                  <span className="card-icon">📱</span>
+                </div>
+                
+                <div className="config-items">
+                  <div className="config-item toggle-item">
+                    <div className="toggle-label">
+                      <span>Show Timer During Assessment</span>
+                    </div>
+                    <label className="toggle-switch">
+                      <input 
+                        type="checkbox" 
+                        checked={config.showTimer}
+                        onChange={(e) => setConfig({...config, showTimer: e.target.checked})}
+                      />
+                      <span className="toggle-slider"></span>
+                    </label>
+                    <div className="config-description">
+                      Display countdown timer to students during assessment
+                    </div>
                   </div>
-                  <div className="vip-info-item">
-                    <span className="vip-info-label">Total Results:</span>
-                    <span className="vip-info-value">{allResults.length}</span>
+                  
+                  <div className="config-item toggle-item">
+                    <div className="toggle-label">
+                      <span>Randomize Questions</span>
+                    </div>
+                    <label className="toggle-switch">
+                      <input 
+                        type="checkbox" 
+                        checked={config.randomizeQuestions}
+                        onChange={(e) => setConfig({...config, randomizeQuestions: e.target.checked})}
+                      />
+                      <span className="toggle-slider"></span>
+                    </label>
+                    <div className="config-description">
+                      Shuffle questions for each student
+                    </div>
                   </div>
-                  <div className="vip-info-item">
-                    <span className="vip-info-label">Unique Students:</span>
-                    <span className="vip-info-value">
-                      {[...new Set(allResults.map(r => r.studentInfo?.name).filter(Boolean))].length}
-                    </span>
+                  
+                  <div className="config-item toggle-item">
+                    <div className="toggle-label">
+                      <span>Show Results Immediately</span>
+                    </div>
+                    <label className="toggle-switch">
+                      <input 
+                        type="checkbox" 
+                        checked={config.showResultsImmediately}
+                        onChange={(e) => setConfig({...config, showResultsImmediately: e.target.checked})}
+                      />
+                      <span className="toggle-slider"></span>
+                    </label>
+                    <div className="config-description">
+                      Display results immediately after assessment completion
+                    </div>
                   </div>
-                  <div className="vip-info-item">
-                    <span className="vip-info-label">Courses Available:</span>
-                    <span className="vip-info-value">{resultCategories.length}</span>
-                  </div>
-                  <div className="vip-info-item">
-                    <span className="vip-info-label">Avg Pass Rate:</span>
-                    <span className="vip-info-value">
-                      {allResults.length > 0 
-                        ? Math.round((allResults.filter(r => calculatePercentageFromResult(r) >= 60).length / allResults.length) * 100)
-                        : 0}%
-                    </span>
+                  
+                  <div className="config-item toggle-item">
+                    <div className="toggle-label">
+                      <span>Allow Review After Assessment</span>
+                    </div>
+                    <label className="toggle-switch">
+                      <input 
+                        type="checkbox" 
+                        checked={config.allowReview}
+                        onChange={(e) => setConfig({...config, allowReview: e.target.checked})}
+                      />
+                      <span className="toggle-slider"></span>
+                    </label>
+                    <div className="config-description">
+                      Allow students to review their answers after submission
+                    </div>
                   </div>
                 </div>
+              </div>
 
-                <div className="vip-system-actions">
-                  <button className="vip-export-btn" onClick={() => {
-                    const dataStr = JSON.stringify(allResults, null, 2);
-                    const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
-                    const exportFileDefaultName = `quiz-results-${new Date().toISOString().split('T')[0]}.json`;
-                    
-                    const linkElement = document.createElement('a');
-                    linkElement.setAttribute('href', dataUri);
-                    linkElement.setAttribute('download', exportFileDefaultName);
-                    linkElement.click();
-                  }}>
-                    📤 Export Results
-                  </button>
+              {/* System Info */}
+              <div className="config-card">
+                <div className="config-card-header">
+                  <h3>System Information</h3>
+                  <span className="card-icon">📊</span>
+                </div>
+                
+                <div className="system-info">
+                  <div className="info-grid">
+                    <div className="info-item">
+                      <span className="info-label">Backend Connection</span>
+                      <span className={`info-value ${backendConnected ? 'connected' : 'disconnected'}`}>
+                        {backendConnected ? 'Connected' : 'Disconnected'}
+                      </span>
+                    </div>
+                    <div className="info-item">
+                      <span className="info-label">Questions in Bank</span>
+                      <span className="info-value">{allQuestions.length}</span>
+                    </div>
+                    <div className="info-item">
+                      <span className="info-label">Results Stored</span>
+                      <span className="info-value">{allResults.length}</span>
+                    </div>
+                    <div className="info-item">
+                      <span className="info-label">Categories</span>
+                      <span className="info-value">{allCategories.length}</span>
+                    </div>
+                    <div className="info-item">
+                      <span className="info-label">Config Version</span>
+                      <span className="info-value">v1.0.0</span>
+                    </div>
+                    <div className="info-item">
+                      <span className="info-label">Last Sync</span>
+                      <span className="info-value">{syncStatus}</span>
+                    </div>
+                  </div>
                   
-                  <button className="vip-backup-btn" onClick={() => {
-                    const backup = {
-                      questions: allQuestions,
-                      results: allResults,
-                      config: config,
-                      backupDate: new Date().toISOString()
-                    };
-                    const dataStr = JSON.stringify(backup, null, 2);
-                    const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
-                    const exportFileDefaultName = `quiz-backup-${new Date().toISOString().split('T')[0]}.json`;
-                    
-                    const linkElement = document.createElement('a');
-                    linkElement.setAttribute('href', dataUri);
-                    linkElement.setAttribute('download', exportFileDefaultName);
-                    linkElement.click();
-                  }}>
-                    💾 Full Backup
-                  </button>
+                  <div className="system-status-summary">
+                    <h4>System Health</h4>
+                    <div className="health-indicators">
+                      <div className="health-indicator">
+                        <span className={`health-dot ${backendConnected ? 'healthy' : 'unhealthy'}`}></span>
+                        <span>Backend Service</span>
+                      </div>
+                      <div className="health-indicator">
+                        <span className="health-dot healthy"></span>
+                        <span>Question Database</span>
+                      </div>
+                      <div className="health-indicator">
+                        <span className="health-dot healthy"></span>
+                        <span>Results Database</span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1418,19 +1443,125 @@ const AdminPanel = ({ onBack, questions, quizConfig, setQuizConfig }) => {
         )}
       </main>
 
-      {/* VIP Footer */}
-      <footer className="vip-admin-footer">
-        <div className="vip-footer-content">
-          <div className="vip-footer-left">
-            <p>🏛️ Shamsi Institute - Admin Panel v2.0</p>
-            <p>📅 {new Date().getFullYear()} - All Rights Reserved</p>
-          </div>
-          <div className="vip-footer-right">
-            <p>🚀 Powered by React | 📱 Responsive Design</p>
-            <p>👨‍💼 Admin: {localStorage.getItem('adminAuth') ? 'Logged In' : 'Logged Out'}</p>
+      {/* Result Details Modal */}
+      {viewingResult && (
+        <div className="result-details-modal">
+          <div className="result-details-content">
+            <div className="result-details-header">
+              <h3>Result Details</h3>
+              <button 
+                onClick={handleCloseResultDetails}
+                className="close-modal-btn"
+              >
+                ✕
+              </button>
+            </div>
+            
+            <div className="result-details-body">
+              <div className="result-section">
+                <h4>Student Information</h4>
+                <div className="student-info-grid">
+                  <div className="info-item">
+                    <div className="info-label">Name</div>
+                    <div className="info-value">{viewingResult.studentInfo?.name || 'N/A'}</div>
+                  </div>
+                  <div className="info-item">
+                    <div className="info-label">Roll Number</div>
+                    <div className="info-value">{viewingResult.studentInfo?.rollNumber || 'N/A'}</div>
+                  </div>
+                  <div className="info-item">
+                    <div className="info-label">Course</div>
+                    <div className="info-value">{viewingResult.course || 'General'}</div>
+                  </div>
+                  <div className="info-item">
+                    <div className="info-label">Date & Time</div>
+                    <div className="info-value">{formatDate(viewingResult.date)}</div>
+                  </div>
+                </div>
+              </div>
+              
+              <div className="result-section">
+                <h4>Performance Metrics</h4>
+                <div className="performance-stats">
+                  <div className="performance-stat">
+                    <div className="stat-value">{viewingResult.correctAnswers || 0}/{viewingResult.totalQuestions || 0}</div>
+                    <div className="stat-label">Correct Answers</div>
+                  </div>
+                  <div className="performance-stat">
+                    <div className="stat-value">{calculatePercentage(viewingResult).toFixed(1)}%</div>
+                    <div className="stat-label">Percentage</div>
+                  </div>
+                  <div className="performance-stat">
+                    <div className="stat-value">{formatTime(viewingResult.timeTaken)}</div>
+                    <div className="stat-label">Time Taken</div>
+                  </div>
+                  <div className="performance-stat">
+                    <div className="stat-value">
+                      {calculatePercentage(viewingResult) >= config.passingPercentage ? 'Passed' : 'Failed'}
+                    </div>
+                    <div className="stat-label">Status</div>
+                  </div>
+                </div>
+              </div>
+              
+              {viewingResult.questions && viewingResult.questions.length > 0 && (
+                <div className="result-section">
+                  <h4>Questions & Answers</h4>
+                  <div className="questions-list">
+                    {viewingResult.questions.map((question, index) => {
+                      const selectedAnswer = viewingResult.selectedAnswers?.[index];
+                      const isCorrect = selectedAnswer === question.correctAnswer;
+                      
+                      return (
+                        <div key={index} className={`question-item ${isCorrect ? 'correct' : 'incorrect'}`}>
+                          <div className="question-text">
+                            <strong>Q{index + 1}:</strong> {question.question}
+                          </div>
+                          
+                          <div className="question-answers">
+                            <div className="answer-item">
+                              <div className="answer-label">Your Answer</div>
+                              <div className={`answer-value ${isCorrect ? 'correct-answer' : 'incorrect-answer'}`}>
+                                {selectedAnswer !== undefined && question.options?.[selectedAnswer] 
+                                  ? question.options[selectedAnswer] 
+                                  : 'Not Answered'}
+                              </div>
+                            </div>
+                            
+                            <div className="answer-item">
+                              <div className="answer-label">Correct Answer</div>
+                              <div className="answer-value correct-answer">
+                                {question.options?.[question.correctAnswer] || 'N/A'}
+                              </div>
+                            </div>
+                          </div>
+                          
+                          {!isCorrect && question.explanation && (
+                            <div className="question-explanation" style={{ marginTop: '10px', padding: '10px', background: '#f0fdf4', borderRadius: '6px' }}>
+                              <strong>Explanation:</strong> {question.explanation}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
-      </footer>
+      )}
+
+      {/* Loading Overlay */}
+      {loading && (
+        <div className="loading-overlay">
+          <div className="loading-modal">
+            <div className="loading-spinner"></div>
+            <div className="loading-title">Loading...</div>
+            <div className="loading-subtitle">{syncStatus}</div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

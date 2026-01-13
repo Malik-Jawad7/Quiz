@@ -1,437 +1,338 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import shamsiLogo from '../assets/images.jpg';
 import './ResultScreen.css';
 
-const ResultScreen = ({ onRetake }) => {
+const ResultScreen = () => {
   const location = useLocation();
   const navigate = useNavigate();
+
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [passingPercentage, setPassingPercentage] = useState(60); // Default 60%
 
-  // کل کوئز نمبرز اور پاس ہونے کا منطق
   const TOTAL_QUIZ_MARKS = 100;
-  const PASSING_MARKS = 60; // 60 نمبر یا اس سے زیادہ پاس ہونے کے لیے
-  const PASSING_PERCENTAGE = (PASSING_MARKS / TOTAL_QUIZ_MARKS) * 100; // 60%
 
   useEffect(() => {
-    console.log("Location state:", location.state);
-    
     if (location.state?.result) {
-      console.log("Result found in location state:", location.state.result);
       setResult(location.state.result);
     } else {
       const savedResults = JSON.parse(localStorage.getItem('quizResults') || '[]');
-      console.log("Saved results from localStorage:", savedResults);
-      
       if (savedResults.length > 0) {
         setResult(savedResults[savedResults.length - 1]);
-      } else {
-        const dummyResult = createDummyResult();
-        setResult(dummyResult);
       }
+    }
+    
+    // Get passing percentage from admin config
+    const savedConfig = JSON.parse(localStorage.getItem('quizConfig') || '{}');
+    if (savedConfig.passingPercentage) {
+      setPassingPercentage(savedConfig.passingPercentage);
     }
     
     setLoading(false);
   }, [location]);
 
-  const createDummyResult = () => {
-    return {
-      studentInfo: {
-        name: "John Doe",
-        rollNumber: "2023001"
-      },
-      score: 72, // 72/100
-      totalPoints: 100, // کل 100 نمبر
-      percentage: 72,
-      totalQuestions: 20, // 20 سوالات ہر ایک 5 نمبر کا
-      correctAnswers: 14, // 14 * 5 = 70
-      incorrectAnswers: 4,
-      unattempted: 2,
-      timeTaken: 1200,
-      date: new Date().toISOString(),
-      course: "Web Development",
-      sessionId: "test_" + Date.now(),
-      selectedAnswers: {
-        "0": 1,
-        "1": 0,
-        "2": 2,
-        "3": 3,
-        "4": 1,
-        "5": 0,
-        "6": 2,
-        "7": 3,
-        "8": 1
-      },
-      randomizedQuestions: Array.from({length: 20}, (_, i) => i)
-    };
-  };
-
   const calculatePercentage = () => {
     if (!result) return 0;
-    if (result.percentage !== undefined) return result.percentage;
-    return result.totalPoints > 0 ? (result.score / result.totalPoints) * 100 : 0;
+    
+    // Get the score from result
+    const score = result.score || 0;
+    
+    // Calculate percentage based on total marks (100)
+    const percentage = (score / TOTAL_QUIZ_MARKS) * 100;
+    
+    // Ensure percentage is between 0 and 100
+    return Math.min(Math.max(percentage, 0), 100);
   };
 
-  // پاس/فیل کا منطق
   const isPassed = () => {
-    if (!result) return false;
-    return result.score >= PASSING_MARKS;
+    const percentage = calculatePercentage();
+    return percentage >= passingPercentage;
   };
 
-  // یقینی بنائیں کہ نمبر 100 سے زیادہ نہ ہوں
-  const getValidatedScore = () => {
-    if (!result) return 0;
-    return Math.min(result.score, TOTAL_QUIZ_MARKS);
-  };
-
-  const getGrade = (percentage) => {
-    if (percentage >= 90) return { grade: 'A+', color: '#FFD700', emoji: '🏆', performance: 'Excellent' };
-    if (percentage >= 80) return { grade: 'A', color: '#C0C0C0', emoji: '🥈', performance: 'Very Good' };
-    if (percentage >= 70) return { grade: 'B', color: '#CD7F32', emoji: '🥉', performance: 'Good' };
-    if (percentage >= PASSING_PERCENTAGE) return { grade: 'C', color: '#3498db', emoji: '✅', performance: 'Satisfactory' };
-    if (percentage >= 50) return { grade: 'D', color: '#f39c12', emoji: '⚠️', performance: 'Needs Improvement' };
-    return { grade: 'F', color: '#e74c3c', emoji: '❌', performance: 'Poor' };
-  };
-
-  const getPosition = (percentage) => {
-    if (percentage >= 95) return { position: 1, trophy: '🥇', message: '🏆 CHAMPION! Outstanding Performance!' };
-    if (percentage >= 90) return { position: 2, trophy: '🥈', message: '🎖️ Runner Up! Excellent Work!' };
-    if (percentage >= 85) return { position: 3, trophy: '🥉', message: '🌟 Third Place! Great Achievement!' };
-    if (percentage >= 80) return { position: 4, trophy: '🎯', message: 'Top Performer! Keep it up!' };
-    if (percentage >= 75) return { position: 5, trophy: '⭐', message: 'Excellent Score! Well done!' };
-    if (percentage >= 70) return { position: 6, trophy: '👍', message: 'Very Good! Keep improving!' };
-    if (percentage >= 65) return { position: 7, trophy: '✨', message: 'Good Performance!' };
-    if (percentage >= PASSING_PERCENTAGE) return { position: 8, trophy: '✅', message: 'Passed! Good job!' };
-    if (percentage >= 55) return { position: 9, trophy: '📈', message: 'Just Passed! Need more practice' };
-    if (percentage >= 50) return { position: 10, trophy: '💪', message: 'Barely Passed! Work harder' };
-    return { position: null, trophy: '😔', message: 'Failed! Better luck next time' };
-  };
-
-  const getPerformanceEmoji = (percentage) => {
-    if (percentage >= 90) return { emoji: '🔥', text: 'Outstanding!', color: '#FFD700' };
-    if (percentage >= 80) return { emoji: '🚀', text: 'Excellent!', color: '#C0C0C0' };
-    if (percentage >= 70) return { emoji: '💫', text: 'Very Good!', color: '#CD7F32' };
-    if (percentage >= PASSING_PERCENTAGE) return { emoji: '👍', text: 'Good Job!', color: '#3498db' };
-    if (percentage >= 50) return { emoji: '📚', text: 'Needs Practice', color: '#f39c12' };
-    return { emoji: '💔', text: 'Try Again', color: '#e74c3c' };
+  const getCircleColorClass = () => {
+    const percentage = calculatePercentage();
+    if (percentage >= 80) return 'high'; // 80% and above
+    if (percentage >= 50) return 'medium'; // 50-79%
+    return 'low'; // Below 50%
   };
 
   const formatTime = (seconds) => {
-    if (!seconds) return 'N/A';
+    if (!seconds) return '0m 0s';
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
     return `${mins}m ${secs}s`;
   };
 
-  const handleRetakeQuiz = () => {
-    if (onRetake) {
-      onRetake();
-    } else {
-      navigate('/');
-    }
-  };
+  const calculateMetrics = () => {
+    if (!result) return {
+      correct: 0,
+      incorrect: 0,
+      unattempted: 0,
+      total: 0,
+      accuracy: 0,
+      timeTaken: '0m 0s',
+      attempted: 0
+    };
 
-  const handleGoToDashboard = () => {
-    navigate('/');
+    const totalQuestions = result.totalQuestions || result.questions?.length || 0;
+    const correctAnswers = result.correctAnswers || 0;
+    const attempted = Object.keys(result.selectedAnswers || {}).length;
+    const incorrect = Math.max(0, attempted - correctAnswers);
+    const unattempted = Math.max(0, totalQuestions - attempted);
+    const accuracy = totalQuestions > 0 ? (correctAnswers / totalQuestions) * 100 : 0;
+    const timeTaken = formatTime(result.timeTaken);
+
+    return {
+      correct: correctAnswers,
+      incorrect: incorrect,
+      unattempted: unattempted,
+      total: totalQuestions,
+      accuracy: accuracy.toFixed(1),
+      timeTaken: timeTaken,
+      attempted: attempted
+    };
   };
 
   if (loading) {
     return (
-      <div className="loading-container">
+      <div className="loading">
         <div className="loading-spinner"></div>
-        <p>Loading your results...</p>
+        <p>Loading Your Result...</p>
       </div>
     );
   }
 
   if (!result) {
     return (
-      <div className="no-result-container">
-        <h2>No Results Found</h2>
-        <p>Please complete a quiz to see results</p>
-        <button onClick={() => navigate('/')} className="take-quiz-btn">
-          Take a Quiz
+      <div className="loading">
+        <p>No Result Found</p>
+        <button 
+          className="action-button primary"
+          onClick={() => navigate('/')}
+        >
+          Go to Home
         </button>
       </div>
     );
   }
 
-  const validatedScore = getValidatedScore();
   const percentage = calculatePercentage();
   const passed = isPassed();
-  const grade = getGrade(percentage);
-  const position = getPosition(percentage);
-  const performance = getPerformanceEmoji(percentage);
-  const accuracy = result.totalQuestions > 0 
-    ? ((result.correctAnswers || 0) / result.totalQuestions * 100) 
-    : 0;
-
-  // ہر سوال کے نمبرز کا حساب
-  const marksPerQuestion = result.totalQuestions > 0 ? TOTAL_QUIZ_MARKS / result.totalQuestions : 0;
+  const metrics = calculateMetrics();
+  const circleColorClass = getCircleColorClass();
   
+  // Circle calculations - Now based on actual percentage
+  const circleRadius = 85;
+  const circleCircumference = 2 * Math.PI * circleRadius;
+  const progress = (percentage / 100) * circleCircumference;
+  const strokeDashoffset = circleCircumference - progress;
+
   return (
-    <div className="result-screen">
-      <div className="result-container">
-        {/* Header */}
-        <div className="result-header">
-          <div className="institute-brand">
-            <div className="logo-large">
-              <img src={shamsiLogo} alt="Shamsi Institute" className="logo-img-large" />
-            </div>
+    <div className="report-wrapper">
+      {/* SVG Gradients for Circle */}
+      <svg style={{ position: 'absolute', width: 0, height: 0 }}>
+        <defs>
+          <linearGradient id="highGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#06d6a0" />
+            <stop offset="100%" stopColor="#04b489" />
+          </linearGradient>
+          <linearGradient id="mediumGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#ffd166" />
+            <stop offset="100%" stopColor="#e6b850" />
+          </linearGradient>
+          <linearGradient id="lowGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#ff6b8b" />
+            <stop offset="100%" stopColor="#e65a7a" />
+          </linearGradient>
+        </defs>
+      </svg>
+
+      <div className="report-card">
+        {/* Top Header Row */}
+        <div className="top-header">
+          {/* Institute Info - Left */}
+          <div className="institute-info">
+            <img src={shamsiLogo} alt="Shamsi Institute Logo" className="institute-logo" />
             <div className="institute-text">
               <h1>Shamsi Institute</h1>
-              <p>Assessment Results</p>
+              <p>Center for Professional Excellence</p>
             </div>
           </div>
-          <div className="result-badge">
-            <div className={`badge ${passed ? 'badge-pass' : 'badge-fail'}`}>
-              {passed ? 'PASSED' : 'FAILED'}
+
+          {/* Student Info - Right */}
+          <div className="student-info-row">
+            <div className="student-detail">
+              <span className="detail-label">Student Name</span>
+              <span className="detail-value">{result.studentInfo?.name || 'N/A'}</span>
+            </div>
+            
+            <div className="student-detail">
+              <span className="detail-label">Roll Number</span>
+              <span className="detail-value">{result.studentInfo?.rollNumber || 'N/A'}</span>
+            </div>
+            
+            <div className="student-detail">
+              <span className="detail-label">Course</span>
+              <span className="detail-value">{result.course || 'General Course'}</span>
             </div>
           </div>
         </div>
 
-        <div className="result-card">
-          {/* Hero Section */}
-          <div className="result-hero">
-            <div className="hero-icon">
-              {performance.emoji}
-            </div>
-            <h2 className="result-title">
-              {performance.text}
-            </h2>
-            <p className="result-subtitle">
-              {result.course || 'Web Development'} Assessment
-            </p>
-          </div>
-
-          {/* Student Info */}
-          <div className="student-info-section">
-            <div className="info-card">
-              <div className="info-row">
-                <span className="info-label">👤 Student Name:</span>
-                <span className="info-value">{result.studentInfo?.name || 'N/A'}</span>
-              </div>
-              <div className="info-row">
-                <span className="info-label">🎫 Roll Number:</span>
-                <span className="info-value">{result.studentInfo?.rollNumber || 'N/A'}</span>
-              </div>
-              <div className="info-row">
-                <span className="info-label">📚 Course:</span>
-                <span className="info-value">{result.course || 'Web Development'}</span>
-              </div>
-              <div className="info-row">
-                <span className="info-label">📅 Date:</span>
-                <span className="info-value">
-                  {result.date ? new Date(result.date).toLocaleDateString() : 'N/A'}
-                </span>
-              </div>
-              <div className="info-row">
-                <span className="info-label">⏱️ Time Taken:</span>
-                <span className="info-value">{formatTime(result.timeTaken)}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Score Display */}
-          <div className="score-summary">
-            <div className={`main-score ${!passed ? 'failed-score' : ''}`}>
-              {/* Position Trophy for top 3 */}
-              {position.position && position.position <= 3 && (
-                <div className="position-trophy">
-                  {position.trophy}
-                </div>
-              )}
-              
-              {/* Position Badge */}
-              {position.position && (
-                <div className={`position-badge ${
-                  position.position === 1 ? 'first-position' :
-                  position.position === 2 ? 'second-position' :
-                  position.position === 3 ? 'third-position' : ''
-                }`}>
-                  {position.position === 1 ? '🥇 1st' :
-                   position.position === 2 ? '🥈 2nd' :
-                   position.position === 3 ? '🥉 3rd' :
-                   `Rank ${position.position}`}
-                </div>
-              )}
-
-              <div className="score-label">Final Score</div>
-              <div className="score-display">
-                <span className="score-number">{validatedScore}</span> 
-                <span className="score-total"> / {TOTAL_QUIZ_MARKS}</span>
-              </div>
-              
-              {/* Performance Emoji */}
-              <div className="score-percentage" style={{ color: performance.color }}>
-                <span className={`performance-emoji emoji-${grade.performance.toLowerCase()}`}>
-                  {grade.emoji}
-                </span>
-                {percentage.toFixed(1)}%
-              </div>
-              
-              <div className="score-grade" style={{ 
-                backgroundColor: grade.color, 
-                color: ['F', 'D'].includes(grade.grade) ? 'white' : '#2c3e50' 
-              }}>
-                Grade: {grade.grade}
-              </div>
-
-              {/* Passing Marks Info */}
-              <div className="passing-info">
-                <div className="passing-status">
-                  <span style={{ color: passed ? '#27ae60' : '#e74c3c', fontWeight: 'bold' }}>
-                    {passed ? '✅ PASS' : '❌ FAIL'}
+        {/* Content */}
+        <div className="report-content">
+          {/* Score Section Row */}
+          <div className="score-section">
+            {/* Score Circle */}
+            <div className="score-circle-container">
+              <div className="score-circle-wrapper">
+                <svg className="score-circle" viewBox="0 0 200 200">
+                  <circle
+                    className="score-circle-bg"
+                    cx="100"
+                    cy="100"
+                    r={circleRadius}
+                  />
+                  <circle
+                    className={`score-circle-progress ${circleColorClass}`}
+                    cx="100"
+                    cy="100"
+                    r={circleRadius}
+                    strokeDasharray={circleCircumference}
+                    strokeDashoffset={strokeDashoffset}
+                  />
+                </svg>
+                <div className="circle-inner-content">
+                  <div className="score-percentage">
+                    {percentage.toFixed(1)}%
+                  </div>
+                  <span className={`score-status ${passed ? 'pass' : 'fail'}`}>
+                    {passed ? 'PASSED' : 'FAILED'}
                   </span>
-                  <span className="passing-marks">
-                    ({validatedScore}/{PASSING_MARKS}+ required to pass)
-                  </span>
-                </div>
-                <div className="marks-difference" style={{ 
-                  color: passed ? '#27ae60' : '#e74c3c',
-                  fontSize: '0.9rem',
-                  marginTop: '0.3rem'
-                }}>
-                  {passed 
-                    ? `✓ Passed by ${validatedScore - PASSING_MARKS} marks` 
-                    : `✗ Failed by ${PASSING_MARKS - validatedScore} marks`}
-                </div>
-              </div>
-
-              {/* Position Message */}
-              {position.message && (
-                <div className="position-message">
-                  <h4>{position.trophy} {position.message}</h4>
-                  <p style={{ 
-                    color: passed ? '#27ae60' : '#e74c3c',
-                    fontSize: '0.9rem',
-                    opacity: 0.9
-                  }}>
-                    {passed ? 
-                      `Passed with ${validatedScore} marks (Minimum: ${PASSING_MARKS})` : 
-                      `Failed with ${validatedScore} marks (Required: ${PASSING_MARKS})`
-                    }
-                  </p>
-                </div>
-              )}
-            </div>
-
-            {/* Stats Grid */}
-            <div className="stats-grid">
-              <div className="stat-card">
-                <div className="stat-icon">✅</div>
-                <div className="stat-label">Correct Answers</div>
-                <div className="stat-value">{result.correctAnswers || 0}</div>
-                <div style={{ 
-                  fontSize: '0.9rem', 
-                  color: '#27ae60',
-                  fontWeight: '600',
-                  marginTop: '0.5rem'
-                }}>
-                  +{((result.correctAnswers || 0) * marksPerQuestion).toFixed(1)} marks
-                </div>
-              </div>
-              
-              <div className="stat-card">
-                <div className="stat-icon">❌</div>
-                <div className="stat-label">Incorrect Answers</div>
-                <div className="stat-value">{result.incorrectAnswers || 0}</div>
-                <div style={{ 
-                  fontSize: '0.9rem', 
-                  color: '#e74c3c',
-                  fontWeight: '600',
-                  marginTop: '0.5rem'
-                }}>
-                  {result.incorrectAnswers ? 'No marks deducted' : 'Perfect!'}
-                </div>
-              </div>
-              
-              <div className="stat-card">
-                <div className="stat-icon">⏭️</div>
-                <div className="stat-label">Unattempted</div>
-                <div className="stat-value">{result.unattempted || 0}</div>
-                <div style={{ 
-                  fontSize: '0.9rem', 
-                  color: '#3498db',
-                  fontWeight: '600',
-                  marginTop: '0.5rem'
-                }}>
-                  {result.unattempted ? 
-                    `-${(result.unattempted * marksPerQuestion).toFixed(1)} marks` : 
-                    'All attempted!'}
-                </div>
-              </div>
-              
-              <div className="stat-card">
-                <div className="stat-icon">🎯</div>
-                <div className="stat-label">Accuracy</div>
-                <div className="stat-value">
-                  {accuracy.toFixed(1)}%
-                </div>
-                <div style={{ 
-                  fontSize: '0.9rem', 
-                  color: accuracy >= 70 ? '#27ae60' : '#f39c12',
-                  fontWeight: '600',
-                  marginTop: '0.5rem'
-                }}>
-                  {accuracy >= 90 ? 'Excellent!' : 
-                   accuracy >= 70 ? 'Good!' : 
-                   'Needs improvement'}
                 </div>
               </div>
             </div>
 
-            {/* Quiz Marks Info Card */}
-            <div className="marks-info-card">
-              <h4>📊 Quiz Marks Distribution</h4>
-              <div className="marks-details">
-                <div className="marks-row">
-                  <span className="marks-label">Total Quiz Marks:</span>
-                  <span className="marks-value">{TOTAL_QUIZ_MARKS}</span>
+            {/* Score Details */}
+            <div className="score-details">
+              <div className="score-header">
+                <div className="score-title">
+                  <h3>Performance Summary</h3>
+                  <p>Detailed assessment results and analysis</p>
                 </div>
-                <div className="marks-row">
-                  <span className="marks-label">Passing Marks:</span>
-                  <span className="marks-value">{PASSING_MARKS} (60%)</span>
+                
+                <div className="score-main">
+                  <div className="main-score">
+                    <span className="score-number">{result.score || 0}</span>
+                    <span className="score-outof">/ {TOTAL_QUIZ_MARKS}</span>
+                  </div>
+                  
+                  <span className="score-divider">|</span>
+                  
+                  <div className="passing-info">
+                    Passing: {passingPercentage}%
+                  </div>
                 </div>
-                <div className="marks-row">
-                  <span className="marks-label">Your Score:</span>
-                  <span className="marks-value" style={{ 
-                    color: passed ? '#27ae60' : '#e74c3c',
-                    fontWeight: 'bold'
-                  }}>
-                    {validatedScore} ({percentage.toFixed(1)}%)
-                  </span>
+              </div>
+
+              {/* Score Metrics Row */}
+              <div className="score-metrics-row">
+                <div className="score-metric">
+                  <span className="metric-label">Correct Answers</span>
+                  <span className="metric-value">{metrics.correct}</span>
+                  <span className="metric-subtext">Right answers</span>
                 </div>
-                <div className="marks-row">
-                  <span className="marks-label">Status:</span>
-                  <span className="marks-value" style={{ 
-                    color: passed ? '#27ae60' : '#e74c3c',
-                    fontWeight: 'bold'
-                  }}>
-                    {passed ? 'PASSED ✅' : 'FAILED ❌'}
-                  </span>
+                
+                <div className="score-metric">
+                  <span className="metric-label">Incorrect Answers</span>
+                  <span className="metric-value">{metrics.incorrect}</span>
+                  <span className="metric-subtext">Wrong answers</span>
+                </div>
+                
+                <div className="score-metric">
+                  <span className="metric-label">Unattempted</span>
+                  <span className="metric-value">{metrics.unattempted}</span>
+                  <span className="metric-subtext">Skipped questions</span>
+                </div>
+                
+                <div className="score-metric">
+                  <span className="metric-label">Accuracy Rate</span>
+                  <span className="metric-value">{metrics.accuracy}%</span>
+                  <span className="metric-subtext">Answer precision</span>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Action Buttons */}
-          <div className="result-actions">
-            <button className="action-btn primary-btn" onClick={handleRetakeQuiz}>
-              🔄 Retake Quiz
-            </button>
-            <button className="action-btn success-btn" onClick={handleGoToDashboard}>
-              🏠 Go to Dashboard
-            </button>
+          {/* Performance Row */}
+          <div className="performance-section">
+            <div className="performance-header">
+              <h3>Detailed Metrics</h3>
+              <p>Additional performance indicators</p>
+            </div>
+            
+            <div className="performance-cards">
+              <div className="performance-card">
+                <span className="performance-label">Total Questions</span>
+                <span className="performance-value">{metrics.total}</span>
+                <p className="performance-subtext">Assessment questions</p>
+              </div>
+              
+              <div className="performance-card">
+                <span className="performance-label">Attempted</span>
+                <span className="performance-value">{metrics.attempted}</span>
+                <p className="performance-subtext">Questions answered</p>
+              </div>
+              
+              <div className="performance-card">
+                <span className="performance-label">Time Taken</span>
+                <span className="performance-value">{metrics.timeTaken}</span>
+                <p className="performance-subtext">Completion duration</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Analysis Row */}
+          <div className="analysis-section">
+            <div className="analysis-header">
+              <h3>Performance Analysis</h3>
+              <p>Assessment criteria and evaluation</p>
+            </div>
+            
+            <div className="analysis-cards">
+              <div className="analysis-card">
+                <div className="criteria-info">
+                  <div className="criteria-icon">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ffd166" strokeWidth="2">
+                      <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+                      <polyline points="22 4 12 14.01 9 11.01"></polyline>
+                    </svg>
+                  </div>
+                  <div className="criteria-text">
+                    <span className="criteria-label">Passing Criteria</span>
+                    <span className="criteria-value">{passingPercentage}% Required</span>
+                  </div>
+                </div>
+                
+                <p className="analysis-text">
+                  {passed ? 
+                    `Excellent performance! You achieved ${percentage.toFixed(1)}%, exceeding the passing criteria.` :
+                    `Your score is ${percentage.toFixed(1)}%. Need ${(passingPercentage - percentage).toFixed(1)}% more to pass.`
+                  }
+                </p>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="result-footer">
-          <div className="footer-content">
-            <p>© 2024 Shamsi Institute - Assessment Results</p>
-            <p>Passing Criteria: {PASSING_MARKS}/{TOTAL_QUIZ_MARKS} marks ({PASSING_PERCENTAGE}%) required to pass</p>
-          </div>
+        {/* Actions Row */}
+        <div className="actions-row">
+          <button 
+            className="action-button primary"
+            onClick={() => navigate('/')}
+          >
+            Take New Assessment
+          </button>
         </div>
       </div>
     </div>
